@@ -1,3 +1,5 @@
 # Логи
 *.log
 vite-dev.log
+test-results/
+playwright-report/
