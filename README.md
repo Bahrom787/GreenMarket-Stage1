@@ -22,7 +22,7 @@
 │       ├── design-system/       — Design System GreenMarket (README, DS-001, DS-002 токены)
 │       ├── ux/                  — UX-артефакты экранов (Stage 1)
 │       └── architecture/        — GM-010 Stage 1 Model Mapping
-├── react-vite-bootstrap-project/ — ИСПОЛНЯЕМОЕ приложение Stage 1 (React 18 + Vite 5 + TS strict)
+├── react-vite-bootstrap-project/ — ИСПОЛНЯЕМОЕ приложение Stage 1 (React 18 + Vite 7 + TS strict)
 │   ├── src/buyer_mvp/           — Buyer MVP: Главная / Каталог / Карточка товара (REST Catalog API)
 │   ├── src/platform-core/       — рабочая копия greenmarket/ + домен Map (IMP-003.1), фильтр продавцов и тесты
 │   ├── src/design-system/       — реализация Design System (токены, тема, компоненты)
