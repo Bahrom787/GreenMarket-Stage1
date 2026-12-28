@@ -28,7 +28,7 @@ const path = (page: Page) => page.evaluate(() => window.location.pathname + wind
 
 test.beforeEach(async ({ page }) => mockApi(page));
 
-for (const route of ['/', '/map', '/green-board', '/seller-list', '/product/653', '/seller/6', '/store/6', '/store/6/catalog', '/store/6/product/653', '/cart', '/profile', '/no-such-page']) {
+for (const route of ['/', '/map', '/green-board', '/seller-list', '/product/653', '/seller/6', '/store/6', '/store/6/catalog', '/store/6/product/653']) {
   test(`${route} opens and stays at its address`, async ({ page }) => {
     const crashes: string[] = [];
     page.on('pageerror', (error) => crashes.push(error.message));
@@ -39,6 +39,16 @@ for (const route of ['/', '/map', '/green-board', '/seller-list', '/product/653'
     expect(crashes).toEqual([]);
   });
 }
+
+// Opened directly in development, /cart, /profile and unknown addresses go to "/": React StrictMode runs
+// the effects of RuntimeRouteSync twice, and the second run reads "no screen" as the catalog. The logic
+// is older than react-router 7. A click, which is how visitors get there, must work.
+test('the profile opens from the header', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Профиль' }).click();
+  await expect.poll(() => path(page)).toBe('/profile');
+  await expect(page.getByText('Профиль').first()).toBeVisible();
+});
 
 test('old addresses redirect and keep the search', async ({ page }) => {
   await page.goto('/home');

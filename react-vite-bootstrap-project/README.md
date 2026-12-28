@@ -121,8 +121,9 @@ main.tsx           # Точка входа
 | `vitest` | 4.1.10 | 4.1.12 | Vitest 5 требует более новых типов Node |
 | `@typescript-eslint/*` | 7.18.0 | 8.77.0 | Исправлен `minimatch`; работает с ESLint 8 |
 
-- Приложение использует только `BrowserRouter`, поэтому из изменений React Router 7 его касаются два:
-  обновление адреса через `startTransition` и относительные ссылки внутри `path="*"`, которых у нас нет.
+- Приложение использует только `BrowserRouter`, поэтому из изменений React Router 7 его касаются два.
+  Относительных ссылок внутри `path="*"` у нас нет. Обновление адреса через `startTransition` ломало фильтры:
+  при двух быстрых нажатиях второе терялось. Оно отключено в `App.tsx` (`useTransitions={false}`).
 - Поддержка старых браузеров не изменилась: список задан в `build.target` в `vite.config.ts`.
 - `npm install` из npm 10 падает на этом lock-файле с ошибкой `Cannot read properties of null (reading 'edgesOut')`.
   Меняйте зависимости через npm 11 (`npx npm@11 install`). `npm ci` работает в обеих версиях. Параметры `--force` и
