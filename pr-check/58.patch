@@ -1,0 +1,274 @@
+diff --git a/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts b/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts
+index ed09295..f7c196b 100644
+--- a/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts
++++ b/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts
+@@ -446,8 +446,7 @@ test('SearchFilterBar uses one layout model across Global screens', async ({ pag
+ 
+   for (const width of [360, 390, 412, 768, 1440]) {
+     await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
+-    const searchHeights: number[] = [];
+-    const triggerHeights: number[] = [];
++    const geometry: Array<Record<string, number | string>> = [];
+     for (const path of ['/', '/seller-list', '/map']) {
+       await page.goto(path);
+       const bar = page.locator('.gm-search-filter-bar').first();
+@@ -459,18 +458,29 @@ test('SearchFilterBar uses one layout model across Global screens', async ({ pag
+         .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+         .toBe(true);
+       const metrics = await bar.evaluate((node) => {
++        const bar = node.getBoundingClientRect();
++        const header = document.querySelector('.gm-site-header')?.getBoundingClientRect();
+         const search = node.querySelector('.gm-search-filter-bar__search')?.getBoundingClientRect();
+         const trigger = node.querySelector('.gm-search-filter-bar__trigger')?.getBoundingClientRect();
+         const row = node.querySelector('.gm-search-filter-bar__row')?.getBoundingClientRect();
++        const styles = window.getComputedStyle(node);
+         return {
++          x: Math.round(bar.x),
++          width: Math.round(bar.width),
++          headerOffset: Math.round(bar.y - (header?.bottom ?? 0)),
++          paddingLeft: parseFloat(styles.paddingLeft),
++          paddingRight: parseFloat(styles.paddingRight),
++          radius: parseFloat(styles.borderRadius),
++          border: parseFloat(styles.borderTopWidth),
++          shadow: styles.boxShadow === 'none' ? 0 : 1,
+           searchHeight: Math.round(search?.height ?? 0),
++          searchWidth: Math.round(search?.width ?? 0),
+           triggerHeight: Math.round(trigger?.height ?? 0),
+           rowTop: Math.round(row?.top ?? 0),
+           searchTop: Math.round(search?.top ?? 0),
+         };
+       });
+-      searchHeights.push(metrics.searchHeight);
+-      triggerHeights.push(metrics.triggerHeight);
++      geometry.push({ path, ...metrics });
+       expect(metrics.searchTop).toBe(metrics.rowTop);
+ 
+       const collapsed = await bar.boundingBox();
+@@ -490,8 +500,9 @@ test('SearchFilterBar uses one layout model across Global screens', async ({ pag
+         expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(contentBox!.y);
+       }
+     }
+-    expect(new Set(searchHeights).size).toBe(1);
+-    expect(new Set(triggerHeights).size).toBe(1);
++    for (const key of ['x', 'width', 'headerOffset', 'paddingLeft', 'paddingRight', 'radius', 'border', 'shadow', 'searchHeight', 'searchWidth', 'triggerHeight']) {
++      expect(new Set(geometry.map((item) => item[key])).size, `${width}px ${key}: ${JSON.stringify(geometry)}`).toBe(1);
++    }
+   }
+ });
+ 
+diff --git a/react-vite-bootstrap-project/src/app/NavigationContainer.tsx b/react-vite-bootstrap-project/src/app/NavigationContainer.tsx
+index 77cac5a..df130e5 100644
+--- a/react-vite-bootstrap-project/src/app/NavigationContainer.tsx
++++ b/react-vite-bootstrap-project/src/app/NavigationContainer.tsx
+@@ -93,34 +93,27 @@ export function NavigationContainer() {
+     );
+   }
+ 
+-  const isMapRoute = !storeMode.active && location.pathname === '/map';
+-
+   return (
+     <>
+       {!storeMode.active && <TopNav />}
+-      {isMapRoute ? (
++      <Page>
+         <Routes>
++          <Route path="/" element={<CatalogScreen context={globalCatalogContext} />} />
++          <Route path="/home" element={<Navigate to="/" replace />} />
++          <Route path="/catalog" element={<LegacyCatalogRedirect />} />
++          <Route path="/green-board" element={<GreenBoardScreen />} />
+           <Route path="/map" element={<MapScreenView />} />
++          <Route path="/product/:productId" element={<ProductScreen context={globalCatalogContext} />} />
++          <Route path="/seller-list" element={<SellerListScreenView />} />
++          <Route path="/store/:storeId" element={<StoreHomeScreen />} />
++          <Route path="/store/:storeId/catalog" element={<StoreCatalogRoute />} />
++          <Route path="/store/:storeId/product/:productId" element={<StoreProductRoute />} />
++          <Route path="/cart" element={<PlaceholderScreen name="Корзина" />} />
++          <Route path="/profile" element={<PlaceholderScreen name="Профиль" />} />
++          <Route path="/seller/:sellerId" element={<SellerCardScreen />} />
++          <Route path="*" element={<PlaceholderScreen name="Страница не найдена" />} />
+         </Routes>
+-      ) : (
+-        <Page>
+-          <Routes>
+-            <Route path="/" element={<CatalogScreen context={globalCatalogContext} />} />
+-            <Route path="/home" element={<Navigate to="/" replace />} />
+-            <Route path="/catalog" element={<LegacyCatalogRedirect />} />
+-            <Route path="/green-board" element={<GreenBoardScreen />} />
+-            <Route path="/product/:productId" element={<ProductScreen context={globalCatalogContext} />} />
+-            <Route path="/seller-list" element={<SellerListScreenView />} />
+-            <Route path="/store/:storeId" element={<StoreHomeScreen />} />
+-            <Route path="/store/:storeId/catalog" element={<StoreCatalogRoute />} />
+-            <Route path="/store/:storeId/product/:productId" element={<StoreProductRoute />} />
+-            <Route path="/cart" element={<PlaceholderScreen name="Корзина" />} />
+-            <Route path="/profile" element={<PlaceholderScreen name="Профиль" />} />
+-            <Route path="/seller/:sellerId" element={<SellerCardScreen />} />
+-            <Route path="*" element={<PlaceholderScreen name="Страница не найдена" />} />
+-          </Routes>
+-        </Page>
+-      )}
++      </Page>
+     </>
+   );
+ }
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx b/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx
+index c93b323..372bd59 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx
++++ b/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx
+@@ -383,7 +383,7 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+         </Row>
+       )}
+ 
+-      <Stack gap="sm" className="gm-catalog-filters">
++      <Stack gap="sm" className="gm-catalog-filters gm-search-filter-region">
+         {isStore ? (
+           <>
+             <SearchBar initialValue={search} onSearch={(value) => updateParam('search', value || null)} />
+diff --git a/react-vite-bootstrap-project/src/components/search-filter/search-filter-bar.css b/react-vite-bootstrap-project/src/components/search-filter/search-filter-bar.css
+index 4a311ca..da5f46d 100644
+--- a/react-vite-bootstrap-project/src/components/search-filter/search-filter-bar.css
++++ b/react-vite-bootstrap-project/src/components/search-filter/search-filter-bar.css
+@@ -32,7 +32,7 @@
+ }
+ 
+ .gm-search-filter-bar__search {
+-  flex: 1 1 260px;
++  flex: 1 1 100%;
+   min-width: 180px;
+ }
+ 
+diff --git a/react-vite-bootstrap-project/src/layout/layout.css b/react-vite-bootstrap-project/src/layout/layout.css
+index a491133..4b748c3 100644
+--- a/react-vite-bootstrap-project/src/layout/layout.css
++++ b/react-vite-bootstrap-project/src/layout/layout.css
+@@ -157,6 +157,13 @@
+   padding: var(--space-lg) 0;
+ }
+ 
++.gm-search-filter-region {
++  box-sizing: border-box;
++  width: 100%;
++  min-width: 0;
++  padding: 0;
++}
++
+ .gm-section {
+   padding: var(--space-xl) 0;
+ }
+diff --git a/react-vite-bootstrap-project/src/screens/map/MapScreenView.tsx b/react-vite-bootstrap-project/src/screens/map/MapScreenView.tsx
+index 295268f..d7ca4a6 100644
+--- a/react-vite-bootstrap-project/src/screens/map/MapScreenView.tsx
++++ b/react-vite-bootstrap-project/src/screens/map/MapScreenView.tsx
+@@ -427,7 +427,7 @@ export function MapScreenView() {
+ 
+   return (
+     <div className="gm-map-screen" data-testid="map-screen" ref={mapScreenRef}>
+-      <div className="gm-map-controls" data-testid="map-controls">
++      <div className="gm-map-controls gm-search-filter-region" data-testid="map-controls">
+         <SearchFilterBar
+           className="gm-map-search-filter"
+           searchSlot={
+diff --git a/react-vite-bootstrap-project/src/screens/map/__tests__/MapFloatingUi.test.tsx b/react-vite-bootstrap-project/src/screens/map/__tests__/MapFloatingUi.test.tsx
+index 2950d0c..f90cd60 100644
+--- a/react-vite-bootstrap-project/src/screens/map/__tests__/MapFloatingUi.test.tsx
++++ b/react-vite-bootstrap-project/src/screens/map/__tests__/MapFloatingUi.test.tsx
+@@ -33,7 +33,7 @@ it('renders panel, legend and fab button accessibility hooks', () => {
+ it('keeps map controls separate from the shared app header', () => {
+   const view = readFileSync(join(process.cwd(), 'src/screens/map/MapScreenView.tsx'), 'utf8');
+   const css = readFileSync(join(process.cwd(), 'src/screens/map/map.css'), 'utf8');
+-  assert.match(view, /className="gm-map-controls"/);
++  assert.match(view, /className="[^"]*\bgm-map-controls\b[^"]*"/);
+   assert.match(view, /className="gm-map-search-slot"/);
+   assert.doesNotMatch(view, /gm-map-header__brand/);
+   assert.doesNotMatch(view, /🌿 Green Board/);
+diff --git a/react-vite-bootstrap-project/src/screens/map/map.css b/react-vite-bootstrap-project/src/screens/map/map.css
+index 28a4db8..bbade62 100644
+--- a/react-vite-bootstrap-project/src/screens/map/map.css
++++ b/react-vite-bootstrap-project/src/screens/map/map.css
+@@ -160,18 +160,9 @@
+ 
+ .gm-map-controls {
+   flex: none;
+-  display: block;
+-  padding: max(var(--space-sm), env(safe-area-inset-top)) var(--space-lg) var(--space-sm);
+   position: relative;
+   z-index: var(--z-sticky-header);
+   overflow: visible;
+-  background: var(--color-surface-raised);
+-  border-bottom: var(--border-width-hairline) solid var(--color-border-subtle);
+-}
+-
+-.gm-map-controls .gm-search-filter-bar,
+-.gm-map-controls .gm-map-search-filter {
+-  width: 100%;
+ }
+ 
+ .gm-map-controls .gm-search-filter-bar__panel {
+@@ -196,11 +187,6 @@
+     height: 100dvh;
+   }
+ 
+-  .gm-map-controls {
+-    padding-right: var(--space-md);
+-    padding-left: var(--space-md);
+-  }
+-
+   .gm-map-search {
+     gap: var(--space-xxs);
+   }
+diff --git a/react-vite-bootstrap-project/src/screens/seller-list/SellerListScreenView.tsx b/react-vite-bootstrap-project/src/screens/seller-list/SellerListScreenView.tsx
+index a2bd141..237eed4 100644
+--- a/react-vite-bootstrap-project/src/screens/seller-list/SellerListScreenView.tsx
++++ b/react-vite-bootstrap-project/src/screens/seller-list/SellerListScreenView.tsx
+@@ -1,6 +1,6 @@
+ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+ import { useNavigate, useSearchParams } from 'react-router-dom';
+-import { Content, Header, Row, Stack } from '@/layout';
++import { Content, Row, Stack } from '@/layout';
+ import { Avatar, Button, Chip, EmptyState, ErrorState, ListItem, Text } from '@/design-system/components';
+ import { CatalogApiError, fetchGroups, fetchSellers } from '@/buyer_mvp/api';
+ import { toBuyerSellerListRow, type BuyerSellerListRow } from '@/buyer_mvp/sellerListPresentation';
+@@ -238,7 +238,7 @@ export function SellerListScreenView() {
+ 
+   return (
+     <div data-testid="seller-list-screen" className="gm-seller-list-screen">
+-      <Header>
++      <div className="gm-search-filter-region">
+         <SearchFilterBar
+           searchSlot={
+             <form className="gm-buyer-search" onSubmit={(e) => e.preventDefault()} role="search">
+@@ -340,7 +340,7 @@ export function SellerListScreenView() {
+             </>
+           }
+         />
+-      </Header>
++      </div>
+ 
+       <Content style={{ overflowY: 'auto' }}>
+         {state.status === 'loading' && (
+diff --git a/react-vite-bootstrap-project/src/screens/seller-list/seller-list.css b/react-vite-bootstrap-project/src/screens/seller-list/seller-list.css
+index 3e0349c..1fff1e6 100644
+--- a/react-vite-bootstrap-project/src/screens/seller-list/seller-list.css
++++ b/react-vite-bootstrap-project/src/screens/seller-list/seller-list.css
+@@ -5,12 +5,6 @@
+   min-height: 100vh;
+ }
+ 
+-.gm-seller-list-screen .gm-header {
+-  height: auto;
+-  min-height: 56px;
+-  padding-block: var(--space-sm);
+-}
+-
+ .gm-seller-list-skeleton__avatar,
+ .gm-seller-list-skeleton__pill,
+ .gm-seller-list-skeleton__line {
+@@ -42,9 +36,3 @@
+ .gm-seller-list-skeleton__line--short {
+   width: min(70%, 260px);
+ }
+-
+-@media (max-width: 640px) {
+-  .gm-seller-list-screen .gm-header {
+-    padding-block: var(--space-md);
+-  }
+-}

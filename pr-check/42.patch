@@ -1,0 +1,13 @@
+diff --git a/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts b/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts
+index ed09295..b39c1d8 100644
+--- a/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts
++++ b/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts
+@@ -299,6 +299,8 @@ test('Map Screen keeps header sections separated and FAB inside viewport', async
+   await expect(page.locator('.gm-site-header')).toContainText('Green Boardex');
+   await expect(page.locator('.gm-site-nav__link--active')).toHaveText('Карта');
+   await expect(page.getByTestId('map-controls')).not.toContainText('Green Boardex');
++  await expect(page.getByText('Leaflet')).toHaveCount(0);
++  await expect(page.getByText('OpenStreetMap')).toHaveCount(0);
+ 
+   async function expectMapLayoutFits() {
+     const entitySwitch = await page.locator('.gm-search-filter-bar__entity-switch').boundingBox();

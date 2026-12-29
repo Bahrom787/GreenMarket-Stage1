@@ -1,0 +1,783 @@
+diff --git a/docs/process/CATALOG_DELIVERY_SORT_API_GAP.md b/docs/process/CATALOG_DELIVERY_SORT_API_GAP.md
+new file mode 100644
+index 0000000..89bc758
+--- /dev/null
++++ b/docs/process/CATALOG_DELIVERY_SORT_API_GAP.md
+@@ -0,0 +1,9 @@
++# Catalog delivery sort API gap
++
++Checked backend: `GET /api/v1/catalog/products` currently returns `id`, `name`, `min_price`, `offer_count`, `photos`, but no `supply_date`.
++
++`supply_date` is present on seller-scoped catalog items and Product Detail offers as `YYYY-MM-DD`, nullable.
++
++`GET /api/v1/catalog/products?sort=delivery` and `?sort=supply_date` currently return `422 VALIDATION_ERROR`: backend accepts only `sort=name|price`.
++
++Frontend keeps `sort=delivery&sort_dir=asc|desc` as the target contract, but real Global Catalog delivery sorting requires backend support.
+diff --git a/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts b/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts
+index ed09295..a600b4f 100644
+--- a/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts
++++ b/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts
+@@ -41,7 +41,7 @@ const storeProduct = {
+   stock: '9.000',
+   description: null,
+   origin_country: null,
+-  supply_date: null,
++  supply_date: '2026-09-12',
+   photos: [],
+ };
+ 
+@@ -105,7 +105,7 @@ async function mockBuyerApi(page: Page) {
+               stock: '9.000',
+               description: null,
+               origin_country: null,
+-              supply_date: null,
++              supply_date: '2026-09-12',
+               photos: [],
+             },
+             {
+@@ -149,7 +149,7 @@ async function mockBuyerApi(page: Page) {
+     if (url.pathname.endsWith('/products')) {
+       await route.fulfill({
+         json: {
+-          products: [{ id: 169, name: 'Global Apple', min_price: '125.00', offer_count: 2, photos: [] }],
++          products: [{ id: 169, name: 'Global Apple', min_price: '125.00', offer_count: 2, supply_date: '2026-09-12', photos: [] }],
+           page: Number(url.searchParams.get('page') ?? 1),
+           limit: 1,
+           total: 3,
+@@ -179,12 +179,14 @@ test('Global Catalog -> Product -> Store Global preserves URL context and histor
+ 
+   await page.goto('/?search=apple&group_id=17,18&sort=price&page=1');
+   await expect(page.getByRole('button', { name: /Global Apple/ })).toBeVisible();
++  await expect(page.getByText('Поставка: 12.09.2026').first()).toBeVisible();
+   expect(lastProductRequest(requests)).toContain('/api/v1/catalog/products?group_id=17,18&search=apple&sort=price&page=1');
+ 
+   await page.getByRole('button', { name: /Global Apple/ }).click();
+   await expect(page).toHaveURL(/\/product\/169/);
+   await expect(page).toHaveURL(/group_id=17%2C18|group_id=17,18/);
+   await expect(page.getByRole('heading', { name: 'Global Apple' })).toBeVisible();
++  await expect(page.getByText('Поставка: 12.09.2026').first()).toBeVisible();
+   await expect(page.locator('.gm-buyer-offer-card__store-link')).toHaveCount(2);
+ 
+   await page.locator('.gm-buyer-offer-card__store-link').first().click();
+@@ -393,7 +395,7 @@ test('Global Catalog, Seller List and Map share the SearchFilterBar structure',
+     '[data-testid="catalog-seller-toggle"]',
+     '[data-testid="catalog-state-toggle"]',
+   ]);
+-  await expect(page.locator('.gm-search-filter-bar').first().locator('.gm-search-filter-bar__sort button')).toHaveCount(2);
++  await expect(page.locator('.gm-search-filter-bar').first().locator('.gm-search-filter-bar__sort button')).toHaveCount(3);
+ 
+   await page.goto('/seller-list');
+   await expectInOneBar([
+diff --git a/react-vite-bootstrap-project/e2e/catalog-multi-category.spec.ts b/react-vite-bootstrap-project/e2e/catalog-multi-category.spec.ts
+index e90bf3d..e3f4482 100644
+--- a/react-vite-bootstrap-project/e2e/catalog-multi-category.spec.ts
++++ b/react-vite-bootstrap-project/e2e/catalog-multi-category.spec.ts
+@@ -33,13 +33,14 @@ const manyProducts = Array.from({ length: 24 }, (_, index) => ({
+   name: `Product ${index + 1}`,
+   min_price: '120.00',
+   offer_count: 1,
++  supply_date: '2026-09-12',
+   photos: [],
+ }));
+ 
+ const globalProducts = {
+   products: [
+-    { id: 101, name: 'Milk', min_price: '120.00', offer_count: 2, photos: [] },
+-    { id: 102, name: 'Cheese', min_price: '220.00', offer_count: 1, photos: [] },
++    { id: 101, name: 'Milk', min_price: '120.00', offer_count: 2, supply_date: '2026-09-12', photos: [] },
++    { id: 102, name: 'Cheese', min_price: '220.00', offer_count: 1, supply_date: null, photos: [] },
+   ],
+   page: 1,
+   limit: 2,
+@@ -60,7 +61,7 @@ const storeProducts = {
+       stock: '9.000',
+       description: null,
+       origin_country: null,
+-      supply_date: null,
++      supply_date: '2026-09-12',
+       photos: [],
+     },
+   ],
+@@ -127,6 +128,30 @@ async function mockCatalog(
+       return;
+     }
+ 
++    if (url.pathname.endsWith('/products/101')) {
++      await route.fulfill({
++        json: {
++          id: 101,
++          name: 'Milk',
++          description: null,
++          offers: [
++            {
++              seller_product_id: 653,
++              seller_id: 6,
++              seller_name: 'Dev marker',
++              price: '120.00',
++              unit: 'pcs',
++              stock: '9.000',
++              description: null,
++              supply_date: '2026-09-12',
++              photos: [],
++            },
++          ],
++        },
++      });
++      return;
++    }
++
+     if (url.pathname.endsWith('/products')) {
+       if (url.searchParams.get('search') === 'empty') {
+         await route.fulfill({ json: { ...globalProducts, products: [], total: 0 } });
+@@ -193,6 +218,39 @@ test('Global Catalog keeps multi-category filters in URL through refresh, pagina
+   await expect(page).toHaveURL(/page=1/);
+ });
+ 
++test('Global Catalog sort buttons keep field direction URL and supply date display', async ({ page }) => {
++  const requests = await mockCatalog(page);
++
++  await page.goto('/');
++  await expect(page.getByRole('button', { name: /Milk.*Поставка: 12\.09\.2026/ })).toBeVisible();
++  await expect(page.getByText('Поставка: Дата не указана')).toBeVisible();
++
++  await page.getByRole('button', { name: 'По названию ↑' }).click();
++  await expect(page.getByRole('button', { name: 'По названию ↓' })).toBeVisible();
++  await expect(page).toHaveURL(/sort=name/);
++  await expect(page).toHaveURL(/sort_dir=desc/);
++  expect(lastProductRequest(requests)).toContain('/api/v1/catalog/products?sort=name&sort_dir=desc&page=1');
++
++  await page.getByRole('button', { name: 'По цене' }).click();
++  await expect(page.getByRole('button', { name: 'По цене ↑' })).toBeVisible();
++  await expect(page.getByRole('button', { name: 'По названию' })).toBeVisible();
++  await expect(page).toHaveURL(/sort=price/);
++  await expect(page).not.toHaveURL(/sort_dir=desc/);
++
++  await page.getByRole('button', { name: 'Поставка', exact: true }).click();
++  await expect(page.getByRole('button', { name: 'Поставка ↑' })).toBeVisible();
++  await page.getByRole('button', { name: 'Поставка ↑' }).click();
++  await expect(page.getByRole('button', { name: 'Поставка ↓' })).toBeVisible();
++  await expect(page).toHaveURL(/sort=delivery/);
++  await expect(page).toHaveURL(/sort_dir=desc/);
++
++  await page.getByRole('button', { name: /Milk/ }).click();
++  await expect(page.getByText('Поставка: 12.09.2026')).toBeVisible();
++  await page.goBack();
++  await page.reload();
++  await expect(page.getByRole('button', { name: 'Поставка ↓' })).toBeVisible();
++});
++
+ test('Global Catalog reports /groups network failure independently from successful /products', async ({ page }) => {
+   await page.addInitScript(() => {
+     (window as unknown as { __GM_TELEMETRY_EVENTS__: unknown[] }).__GM_TELEMETRY_EVENTS__ = [];
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/ProductCard.test.tsx b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/ProductCard.test.tsx
+index ea0bb34..734de77 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/ProductCard.test.tsx
++++ b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/ProductCard.test.tsx
+@@ -12,6 +12,7 @@ describe('ProductCard', () => {
+     photos: [],
+     priceText: '125 ₽ / шт',
+     metaText: 'Остаток: 0 шт',
++    supplyText: 'Поставка: 12.09.2026',
+   };
+ 
+   it('renders context, accessible name and neutral no-image state from prepared data', () => {
+@@ -19,7 +20,7 @@ describe('ProductCard', () => {
+ 
+     expect(html).toContain('data-context="STORE"');
+     expect(html).toContain('role="button"');
+-    expect(html).toContain('aria-label="Очень длинное название товара Green Board. 125 ₽ / шт. Остаток: 0 шт"');
++    expect(html).toContain('aria-label="Очень длинное название товара Green Board. 125 ₽ / шт. Остаток: 0 шт. Поставка: 12.09.2026"');
+     expect(html).toContain('aria-label="Нет изображения: Очень длинное название товара Green Board"');
+     expect(html).toContain('GB');
+   });
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/api.test.ts b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/api.test.ts
+index 60ecf8a..46bc7d2 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/api.test.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/api.test.ts
+@@ -286,6 +286,17 @@ describe('catalog api', () => {
+     );
+   });
+ 
++  it('passes sort field and descending direction through the product endpoint', async () => {
++    const fetch = vi
++      .fn()
++      .mockResolvedValue(response({ products: [], page: 1, limit: 10, total: 0 }));
++    vi.stubGlobal('fetch', fetch);
++
++    await fetchProducts({ sort: 'delivery', sortDirection: 'desc', page: 1 });
++
++    expect(fetch).toHaveBeenCalledWith('/api/v1/catalog/products?sort=delivery&sort_dir=desc&page=1');
++  });
++
+   it('omits group_id when no categories are selected', async () => {
+     const fetch = vi
+       .fn()
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/catalogPresentation.test.ts b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/catalogPresentation.test.ts
+index d53b21c..64fd308 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/catalogPresentation.test.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/catalogPresentation.test.ts
+@@ -47,9 +47,40 @@ describe('catalog presentation', () => {
+       name: 'Аджика домашняя',
+       priceText: '125 ₽ / шт',
+       metaText: 'Остаток: 29 шт',
++      supplyText: 'Поставка: Дата не указана',
+     });
+   });
+ 
++  it('formats real supply date from API without inventing missing values', () => {
++    const globalProduct: ProductListItem = {
++      id: 1,
++      name: 'Аджика',
++      min_price: '125.00',
++      offer_count: 1,
++      supply_date: '2026-09-12',
++      photos: [],
++    };
++    const storeProduct: SellerCatalogItem = {
++      seller_product_id: 10,
++      product_id: 1,
++      name: 'Аджика домашняя',
++      catalog_name: 'Аджика',
++      group_id: 2,
++      group_name: 'Соусы',
++      price: '125.00',
++      unit: 'шт',
++      stock: null,
++      description: null,
++      origin_country: null,
++      supply_date: '2026-09-12',
++      photos: [],
++    };
++
++    expect(toGlobalProductCard(globalProduct).supplyText).toBe('Поставка: 12.09.2026');
++    expect(toStoreProductCard(storeProduct).supplyText).toBe('Поставка: 12.09.2026');
++    expect(toStoreProductCard({ ...storeProduct, supply_date: null }).supplyText).toBe('Поставка: Дата не указана');
++  });
++
+   it('does not invent missing global price text', () => {
+     const product = {
+       id: 1,
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/catalogUrlState.test.ts b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/catalogUrlState.test.ts
+index 15621d8..2f66c02 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/catalogUrlState.test.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/catalogUrlState.test.ts
+@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
+ import {
+   catalogGroupIds,
+   catalogSellerIds,
++  catalogSort,
++  catalogSortDirection,
+   catalogStateIds,
+   catalogGroupOptions,
+   catalogGroupOptionLabel,
+   clearCatalogSearchParams,
++  nextCatalogSort,
+   selectedCatalogGroups,
+   toggleCatalogGroupParam,
+   toggleCatalogStateParam,
+@@ -70,6 +73,16 @@ describe('catalog URL state', () => {
+     expect(afterSort.toString()).toBe('group_id=12%2C13&sort=name&page=1&search=milk');
+   });
+ 
++  it('tracks sort field and direction independently', () => {
++    expect(catalogSort('delivery')).toBe('delivery');
++    expect(catalogSort('bad')).toBe('name');
++    expect(catalogSortDirection('desc')).toBe('desc');
++    expect(catalogSortDirection('bad')).toBe('asc');
++    expect(nextCatalogSort('name', 'asc', 'name')).toEqual({ sort: 'name', sortDirection: 'desc' });
++    expect(nextCatalogSort('name', 'desc', 'name')).toEqual({ sort: 'name', sortDirection: 'asc' });
++    expect(nextCatalogSort('price', 'desc', 'delivery')).toEqual({ sort: 'delivery', sortDirection: 'asc' });
++  });
++
+   it('clears search and categories back to canonical default filters', () => {
+     expect(clearCatalogSearchParams().toString()).toBe('sort=name&page=1');
+   });
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/productDetailPresentation.test.ts b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/productDetailPresentation.test.ts
+index 694bbc2..fe7dd61 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/productDetailPresentation.test.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/productDetailPresentation.test.ts
+@@ -45,6 +45,7 @@ describe('product detail presentation', () => {
+           unit: 'шт',
+           stock: '29.000',
+           description: null,
++          supply_date: '2026-09-12',
+           photos: ['a1.jpg', 'a2.jpg'],
+         },
+         {
+@@ -55,6 +56,7 @@ describe('product detail presentation', () => {
+           unit: 'шт',
+           stock: null,
+           description: 'Второе предложение',
++          supply_date: null,
+           photos: ['b1.jpg', 'b2.jpg'],
+         },
+       ],
+@@ -73,12 +75,14 @@ describe('product detail presentation', () => {
+           photos: ['a1.jpg', 'a2.jpg'],
+           priceText: '125 ₽ / шт',
+           stockText: 'Остаток: 29 шт',
++          supplyText: 'Поставка: 12.09.2026',
+         },
+         {
+           sellerName: 'Магазин B',
+           photos: ['b1.jpg', 'b2.jpg'],
+           priceText: '135 ₽ / шт',
+           stockText: undefined,
++          supplyText: 'Поставка: Дата не указана',
+         },
+       ],
+     });
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/api.ts b/react-vite-bootstrap-project/src/buyer_mvp/api.ts
+index 69f7ba1..970a8ab 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/api.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/api.ts
+@@ -294,6 +294,7 @@ function productQueryString(query: CatalogQuery) {
+   const params = new URLSearchParams();
+   if (query.search) params.set('search', query.search);
+   params.set('sort', query.sort ?? 'name');
++  if (query.sortDirection === 'desc') params.set('sort_dir', 'desc');
+   params.set('page', String(query.page ?? 1));
+   if (query.limit != null) params.set('limit', String(query.limit));
+   return [
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/catalogPresentation.ts b/react-vite-bootstrap-project/src/buyer_mvp/catalogPresentation.ts
+index f4567c1..2a339c4 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/catalogPresentation.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/catalogPresentation.ts
+@@ -1,4 +1,4 @@
+-import { formatOfferCount, formatPrice, formatStock } from './format';
++import { formatOfferCount, formatPrice, formatStock, formatSupplyDate } from './format';
+ import type { ProductListItem, SellerCatalogItem } from './types';
+ 
+ export type ProductCardContext = 'GLOBAL' | 'STORE';
+@@ -12,6 +12,7 @@ export interface CatalogProductCardViewModel {
+   photos: string[];
+   priceText: string;
+   metaText?: string;
++  supplyText: string;
+ }
+ 
+ function hasValue(value: string | null | undefined) {
+@@ -31,6 +32,7 @@ export function toGlobalProductCard(product: ProductListItem): CatalogProductCar
+     photos: product.photos ?? [],
+     priceText: hasMultipleOffers && hasPrice ? `от ${priceText}` : priceText,
+     metaText: hasMultipleOffers ? formatOfferCount(product.offer_count) : undefined,
++    supplyText: `Поставка: ${formatSupplyDate(product.supply_date)}`,
+   };
+ }
+ 
+@@ -48,5 +50,6 @@ export function toStoreProductCard(product: SellerCatalogItem): CatalogProductCa
+     photos: product.photos ?? [],
+     priceText: hasPrice && product.unit ? `${priceText} / ${product.unit}` : priceText,
+     metaText: stock ? `Остаток: ${formatStock(stock, product.unit)}` : undefined,
++    supplyText: `Поставка: ${formatSupplyDate(product.supply_date)}`,
+   };
+ }
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/catalogUrlState.ts b/react-vite-bootstrap-project/src/buyer_mvp/catalogUrlState.ts
+index 4a2e265..38dd98d 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/catalogUrlState.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/catalogUrlState.ts
+@@ -1,6 +1,6 @@
+-import type { ProductGroup, SortOrder } from './types';
++import type { ProductGroup, SortDirection, SortOrder } from './types';
+ 
+-export type CatalogParam = 'search' | 'group_id' | 'seller_id' | 'state' | 'sort' | 'page';
++export type CatalogParam = 'search' | 'group_id' | 'seller_id' | 'state' | 'sort' | 'sort_dir' | 'page';
+ 
+ export function updateCatalogSearchParams(
+   current: URLSearchParams,
+@@ -24,7 +24,22 @@ export function catalogPage(value: string | null) {
+ }
+ 
+ export function catalogSort(value: string | null): SortOrder {
+-  return value === 'price' ? 'price' : 'name';
++  return value === 'price' || value === 'delivery' ? value : 'name';
++}
++
++export function catalogSortDirection(value: string | null): SortDirection {
++  return value === 'desc' ? 'desc' : 'asc';
++}
++
++export function nextCatalogSort(
++  currentSort: SortOrder,
++  currentDirection: SortDirection,
++  nextSort: SortOrder,
++) {
++  return {
++    sort: nextSort,
++    sortDirection: currentSort === nextSort && currentDirection === 'asc' ? 'desc' : 'asc',
++  };
+ }
+ 
+ export function catalogGroupIds(value: string | null) {
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/components/OfferCard.tsx b/react-vite-bootstrap-project/src/buyer_mvp/components/OfferCard.tsx
+index 1983c65..dbb1bcd 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/components/OfferCard.tsx
++++ b/react-vite-bootstrap-project/src/buyer_mvp/components/OfferCard.tsx
+@@ -28,6 +28,9 @@ export function OfferCard({ offer, showSellerName = true, showPhotos = true, onS
+           {offer.stockText}
+         </Text>
+       )}
++      <Text variant="caption" tone="secondary">
++        {offer.supplyText}
++      </Text>
+       {offer.description && (
+         <>
+           <Divider />
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/components/ProductCard.tsx b/react-vite-bootstrap-project/src/buyer_mvp/components/ProductCard.tsx
+index 1b9ebd9..ab0abb9 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/components/ProductCard.tsx
++++ b/react-vite-bootstrap-project/src/buyer_mvp/components/ProductCard.tsx
+@@ -10,7 +10,7 @@ interface ProductCardProps {
+ /** Prepared catalog card. Context and pricing semantics are resolved before JSX. */
+ export function ProductCard({ product, onOpen }: ProductCardProps) {
+   const photo = product.photos[0];
+-  const accessibleName = [product.name, product.priceText, product.metaText]
++  const accessibleName = [product.name, product.priceText, product.metaText, product.supplyText]
+     .filter(Boolean)
+     .join('. ');
+ 
+@@ -45,6 +45,9 @@ export function ProductCard({ product, onOpen }: ProductCardProps) {
+           {product.metaText}
+         </Text>
+       )}
++      <Text variant="caption" tone="tertiary" className="gm-buyer-product-card__meta">
++        {product.supplyText}
++      </Text>
+     </Card>
+   );
+ }
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/format.ts b/react-vite-bootstrap-project/src/buyer_mvp/format.ts
+index baa1fbc..317051f 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/format.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/format.ts
+@@ -24,3 +24,10 @@ export function formatOfferCount(count: number): string {
+   }
+   return `${count} ${word}`;
+ }
++
++export function formatSupplyDate(value?: string | null): string {
++  if (value == null || value.trim() === '') return 'Дата не указана';
++  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
++  if (!match) return value;
++  return `${match[3]}.${match[2]}.${match[1]}`;
++}
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/productDetailPresentation.ts b/react-vite-bootstrap-project/src/buyer_mvp/productDetailPresentation.ts
+index 6d9e76f..520aae9 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/productDetailPresentation.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/productDetailPresentation.ts
+@@ -1,4 +1,4 @@
+-import { formatPrice, formatStock } from './format';
++import { formatPrice, formatStock, formatSupplyDate } from './format';
+ import { globalStoreHomePath } from './catalogContext';
+ import type { ProductDetail, SellerCardResponse, SellerCatalogItem } from './types';
+ 
+@@ -12,6 +12,7 @@ export interface ProductDetailOfferViewModel {
+   photos: string[];
+   priceText: string;
+   stockText?: string;
++  supplyText: string;
+   description?: string | null;
+ }
+ 
+@@ -54,6 +55,7 @@ export function toGlobalProductDetail(product: ProductDetail): ProductDetailView
+     photos: cleanPhotos(offer.photos),
+     priceText: formatUnitPrice(offer.price, offer.unit),
+     stockText: toStockText(offer.stock, offer.unit),
++    supplyText: `Поставка: ${formatSupplyDate(offer.supply_date)}`,
+     description: offer.description,
+   }));
+ 
+@@ -85,6 +87,7 @@ export function toStoreProductDetail(
+         photos,
+         priceText: formatUnitPrice(product.price, product.unit),
+         stockText: toStockText(product.stock, product.unit),
++        supplyText: `Поставка: ${formatSupplyDate(product.supply_date)}`,
+         description: product.description,
+       },
+     ],
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx b/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx
+index c93b323..29f4715 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx
++++ b/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx
+@@ -39,7 +39,9 @@ import {
+   catalogGroupOptions,
+   catalogPage,
+   catalogSort,
++  catalogSortDirection,
+   clearCatalogSearchParams,
++  nextCatalogSort,
+   toggleCatalogGroupParam,
+   toggleCatalogStateParam,
+   updateCatalogSearchParams,
+@@ -105,6 +107,7 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+   const hasInvalidSellerId = Boolean(sellerId && !parsedSellerIds);
+   const hasInvalidStateId = Boolean(stateId && !parsedStateIds);
+   const sort = catalogSort(searchParams.get('sort'));
++  const sortDirection = catalogSortDirection(searchParams.get('sort_dir'));
+   const page = catalogPage(searchParams.get('page'));
+   const isStore = isStoreContext(context);
+   const analyticsScreen = isStore ? 'StoreCatalog' : 'GlobalCatalog';
+@@ -128,7 +131,7 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+   }));
+   const selectedSellerItems = sellerItems.filter((item) => item.selected);
+   const hasAppliedFilters = Boolean(groupIds.length || sellerIds.length || stateIds.length || hasInvalidGroupId || hasInvalidSellerId || hasInvalidStateId);
+-  const hasFilters = Boolean(search || hasAppliedFilters || sort !== 'name');
++  const hasFilters = Boolean(search || hasAppliedFilters || sort !== 'name' || sortDirection !== 'asc');
+ 
+   function load() {
+     const requestId = catalogRequestId.current + 1;
+@@ -151,6 +154,7 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+       groupIds,
+       sellerIds: isStore ? undefined : sellerIds,
+       sort,
++      sortDirection,
+       page,
+     };
+ 
+@@ -200,20 +204,21 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+       });
+   }
+ 
+-  useEffect(load, [search, groupIds, sellerIds, stateIds, sort, page, isStore, storeId, hasInvalidGroupId, hasInvalidSellerId, hasInvalidStateId]);
++  useEffect(load, [search, groupIds, sellerIds, stateIds, sort, sortDirection, page, isStore, storeId, hasInvalidGroupId, hasInvalidSellerId, hasInvalidStateId]);
+ 
+   useEffect(() => {
+     if (isStore || restoredStoredFilters.current) return;
+     restoredStoredFilters.current = true;
+     if (searchParams.toString()) return;
+     const stored = loadStoredSearchFilters();
+-    if (!stored.searchQuery && stored.sort === 'name' && !stored.categoryIds.length && !stored.sellerIds.length && !stored.stateIds.length) return;
++    if (!stored.searchQuery && stored.sort === 'name' && stored.sortDirection === 'asc' && !stored.categoryIds.length && !stored.sellerIds.length && !stored.stateIds.length) return;
+     const next = new URLSearchParams(searchParams);
+     if (stored.searchQuery) next.set('search', stored.searchQuery);
+     if (stored.categoryIds.length) next.set('group_id', stored.categoryIds.join(','));
+     if (stored.sellerIds.length) next.set('seller_id', stored.sellerIds.join(','));
+     if (stored.stateIds.length) next.set('state', stored.stateIds.join(','));
+     if (stored.sort !== 'name') next.set('sort', stored.sort);
++    if (stored.sortDirection !== 'asc') next.set('sort_dir', stored.sortDirection);
+     next.set('page', '1');
+     skipStoredFiltersSave.current = true;
+     setSearchParams(next, { replace: true });
+@@ -225,9 +230,9 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+       return;
+     }
+     if (!isStore && !hasInvalidGroupId && !hasInvalidSellerId && !hasInvalidStateId) {
+-      saveStoredSearchFilters({ searchQuery: search, categoryIds: groupIds, sellerIds, stateIds, sort });
++      saveStoredSearchFilters({ searchQuery: search, categoryIds: groupIds, sellerIds, stateIds, sort, sortDirection });
+     }
+-  }, [groupIds, hasInvalidGroupId, hasInvalidSellerId, hasInvalidStateId, isStore, search, sellerIds, sort, stateIds]);
++  }, [groupIds, hasInvalidGroupId, hasInvalidSellerId, hasInvalidStateId, isStore, search, sellerIds, sort, sortDirection, stateIds]);
+ 
+   useEffect(() => {
+     let active = true;
+@@ -278,6 +283,19 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+     }
+   }
+ 
++  function changeSort(nextSortField: typeof sort) {
++    const nextSort = nextCatalogSort(sort, sortDirection, nextSortField);
++    const next = updateCatalogSearchParams(searchParams, 'sort', nextSort.sort);
++    if (nextSort.sortDirection === 'desc') next.set('sort_dir', 'desc');
++    else next.delete('sort_dir');
++    setSearchParams(next);
++    trackEvent('catalog_sort_use', { screen: analyticsScreen, sort: nextSort.sort, direction: nextSort.sortDirection });
++  }
++
++  function sortText(field: typeof sort, label: string) {
++    return sort === field ? `${label} ${sortDirection === 'asc' ? '↑' : '↓'}` : label;
++  }
++
+   function clearFilters() {
+     if (isStore) {
+       setSearchParams(clearCatalogSearchParams());
+@@ -290,6 +308,7 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+     next.delete('group_id');
+     next.delete('seller_id');
+     next.delete('state');
++    next.delete('sort_dir');
+     next.set('sort', 'name');
+     next.set('page', '1');
+     setSearchParams(next);
+@@ -405,11 +424,14 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+               {groupsState.status === 'error' && <Text tone="secondary">{groupsState.message}</Text>}
+             </Row>
+             <Row gap="sm" wrap>
+-              <Button variant={sort === 'name' ? 'primary' : 'secondary'} size="sm" onClick={() => updateParam('sort', 'name')}>
+-                По названию
++              <Button variant={sort === 'name' ? 'primary' : 'secondary'} size="sm" onClick={() => changeSort('name')}>
++                {sortText('name', 'По названию')}
++              </Button>
++              <Button variant={sort === 'price' ? 'primary' : 'secondary'} size="sm" onClick={() => changeSort('price')}>
++                {sortText('price', 'По цене')}
+               </Button>
+-              <Button variant={sort === 'price' ? 'primary' : 'secondary'} size="sm" onClick={() => updateParam('sort', 'price')}>
+-                По цене
++              <Button variant={sort === 'delivery' ? 'primary' : 'secondary'} size="sm" onClick={() => changeSort('delivery')}>
++                {sortText('delivery', 'Поставка')}
+               </Button>
+               {hasFilters && (
+                 <Button variant="ghost" size="sm" onClick={clearFilters}>
+@@ -495,11 +517,14 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+             onClearFilters={clearFilters}
+             sortSlot={
+               <Row gap="sm" wrap>
+-                <Button variant={sort === 'name' ? 'primary' : 'secondary'} size="sm" onClick={() => updateParam('sort', 'name')}>
+-                  По названию
++                <Button variant={sort === 'name' ? 'primary' : 'secondary'} size="sm" onClick={() => changeSort('name')}>
++                  {sortText('name', 'По названию')}
++                </Button>
++                <Button variant={sort === 'price' ? 'primary' : 'secondary'} size="sm" onClick={() => changeSort('price')}>
++                  {sortText('price', 'По цене')}
+                 </Button>
+-                <Button variant={sort === 'price' ? 'primary' : 'secondary'} size="sm" onClick={() => updateParam('sort', 'price')}>
+-                  По цене
++                <Button variant={sort === 'delivery' ? 'primary' : 'secondary'} size="sm" onClick={() => changeSort('delivery')}>
++                  {sortText('delivery', 'Поставка')}
+                 </Button>
+               </Row>
+             }
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/types.ts b/react-vite-bootstrap-project/src/buyer_mvp/types.ts
+index 978f296..c3b0b1e 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/types.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/types.ts
+@@ -24,6 +24,7 @@ export interface ProductListItem {
+   name: string;
+   min_price: string;
+   offer_count: number;
++  supply_date?: string | null;
+   photos: string[];
+ }
+ 
+@@ -115,6 +116,7 @@ export interface SellerOffer {
+   unit: string;
+   stock?: string | null;
+   description: string | null;
++  supply_date?: string | null;
+   photos: string[];
+ }
+ 
+@@ -133,13 +135,15 @@ export interface ApiErrorBody {
+   };
+ }
+ 
+-export type SortOrder = 'name' | 'price';
++export type SortDirection = 'asc' | 'desc';
++export type SortOrder = 'name' | 'price' | 'delivery';
+ 
+ export interface CatalogQuery {
+   groupIds?: number[];
+   sellerIds?: number[];
+   search?: string;
+   sort?: SortOrder;
++  sortDirection?: SortDirection;
+   page?: number;
+   limit?: number;
+ }
+diff --git a/react-vite-bootstrap-project/src/components/search-filter/__tests__/sharedFilterControls.test.ts b/react-vite-bootstrap-project/src/components/search-filter/__tests__/sharedFilterControls.test.ts
+index 80805ef..b9834c8 100644
+--- a/react-vite-bootstrap-project/src/components/search-filter/__tests__/sharedFilterControls.test.ts
++++ b/react-vite-bootstrap-project/src/components/search-filter/__tests__/sharedFilterControls.test.ts
+@@ -48,6 +48,7 @@ describe('shared SearchFilterBar controls', () => {
+       sellerIds: [],
+       stateIds: [],
+       sort: 'name',
++      sortDirection: 'asc',
+     });
+ 
+     saveStoredSearchFilters({
+@@ -56,6 +57,7 @@ describe('shared SearchFilterBar controls', () => {
+       sellerIds: [6],
+       stateIds: ['open'],
+       sort: 'price',
++      sortDirection: 'desc',
+     });
+ 
+     expect(loadStoredSearchFilters()).toEqual({
+@@ -64,9 +66,11 @@ describe('shared SearchFilterBar controls', () => {
+       sellerIds: [6],
+       stateIds: ['open'],
+       sort: 'price',
++      sortDirection: 'desc',
+     });
+ 
+     localStorage.setItem('gm.searchFilterBar.filters.v1', '{broken');
+     expect(loadStoredSearchFilters().sort).toBe('name');
++    expect(loadStoredSearchFilters().sortDirection).toBe('asc');
+   });
+ });
+diff --git a/react-vite-bootstrap-project/src/components/search-filter/filterStorage.ts b/react-vite-bootstrap-project/src/components/search-filter/filterStorage.ts
+index 56f4619..498a8bb 100644
+--- a/react-vite-bootstrap-project/src/components/search-filter/filterStorage.ts
++++ b/react-vite-bootstrap-project/src/components/search-filter/filterStorage.ts
+@@ -5,10 +5,18 @@ export interface StoredSearchFilters {
+   categoryIds: number[];
+   sellerIds: number[];
+   stateIds: string[];
+-  sort: 'name' | 'price';
++  sort: 'name' | 'price' | 'delivery';
++  sortDirection: 'asc' | 'desc';
+ }
+ 
+-const empty: StoredSearchFilters = { searchQuery: '', categoryIds: [], sellerIds: [], stateIds: [], sort: 'name' };
++const empty: StoredSearchFilters = {
++  searchQuery: '',
++  categoryIds: [],
++  sellerIds: [],
++  stateIds: [],
++  sort: 'name',
++  sortDirection: 'asc',
++};
+ 
+ function strings(value: unknown) {
+   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+@@ -23,7 +31,8 @@ export function loadStoredSearchFilters(): StoredSearchFilters {
+       categoryIds: Array.isArray(parsed.categoryIds) ? parsed.categoryIds.filter(Number.isInteger) : [],
+       sellerIds: Array.isArray(parsed.sellerIds) ? parsed.sellerIds.filter(Number.isInteger) : [],
+       stateIds: strings(parsed.stateIds).filter((id) => id === 'open' || id === 'available'),
+-      sort: parsed.sort === 'price' ? 'price' : 'name',
++      sort: parsed.sort === 'price' || parsed.sort === 'delivery' ? parsed.sort : 'name',
++      sortDirection: parsed.sortDirection === 'desc' ? 'desc' : 'asc',
+     };
+   } catch {
+     return empty;
+diff --git a/react-vite-bootstrap-project/src/screens/seller-list/SellerListScreenView.tsx b/react-vite-bootstrap-project/src/screens/seller-list/SellerListScreenView.tsx
+index a2bd141..aab4b57 100644
+--- a/react-vite-bootstrap-project/src/screens/seller-list/SellerListScreenView.tsx
++++ b/react-vite-bootstrap-project/src/screens/seller-list/SellerListScreenView.tsx
+@@ -231,8 +231,9 @@ export function SellerListScreenView() {
+     if (selectedCategoryIds.length) next.set('group_id', selectedCategoryIds.join(','));
+     if (selectedSellerIds.length) next.set('seller_id', selectedSellerIds.join(','));
+     if (selectedStateIds.length) next.set('state', selectedStateIds.join(','));
+-    const storedSort = loadStoredSearchFilters().sort;
++    const { sort: storedSort, sortDirection } = loadStoredSearchFilters();
+     if (storedSort !== 'name') next.set('sort', storedSort);
++    if (sortDirection !== 'asc') next.set('sort_dir', sortDirection);
+     navigate(next.toString() ? `/?${next.toString()}` : '/');
+   }
+ 
+diff --git a/react-vite-bootstrap-project/src/shared/analytics/AnalyticsReporter.ts b/react-vite-bootstrap-project/src/shared/analytics/AnalyticsReporter.ts
+index 79b89cf..0071f70 100644
+--- a/react-vite-bootstrap-project/src/shared/analytics/AnalyticsReporter.ts
++++ b/react-vite-bootstrap-project/src/shared/analytics/AnalyticsReporter.ts
+@@ -45,7 +45,7 @@ export interface AnalyticsAdapter {
+   trackEvent(name: AnalyticsEventName, payload?: AnalyticsPayload): void;
+ }
+ 
+-const safeQueryParams = new Set(['page', 'sort', 'group_id', 'seller_id']);
++const safeQueryParams = new Set(['page', 'sort', 'sort_dir', 'group_id', 'seller_id']);
+ const sensitiveKeyParts = [
+   'password',
+   'token',
+diff --git a/react-vite-bootstrap-project/src/shared/telemetry/ErrorReporter.ts b/react-vite-bootstrap-project/src/shared/telemetry/ErrorReporter.ts
+index ba61905..78694dc 100644
+--- a/react-vite-bootstrap-project/src/shared/telemetry/ErrorReporter.ts
++++ b/react-vite-bootstrap-project/src/shared/telemetry/ErrorReporter.ts
+@@ -32,7 +32,7 @@ export interface TelemetryEvent {
+ }
+ 
+ const SENSITIVE_KEY = /(authorization|cookie|token|password|secret|set-cookie)/i;
+-const allowedQueryParams = new Set(['page', 'sort', 'group_id', 'seller_id']);
++const allowedQueryParams = new Set(['page', 'sort', 'sort_dir', 'group_id', 'seller_id']);
+ 
+ let adapter: ErrorReporterAdapter = {
+   captureException: () => undefined,

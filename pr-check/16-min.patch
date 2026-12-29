@@ -1,0 +1,34 @@
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx b/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx
+index c93b323..f18d9fc 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx
++++ b/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx
+@@ -21,7 +21,6 @@ import { toBuyerSellerListRow, type BuyerSellerListRow } from '../sellerListPres
+ import {
+   globalCatalogContext,
+   isStoreContext,
+-  globalStoreModeSearch,
+   productPath,
+   storeHomePath,
+   type CatalogContext,
+@@ -374,7 +373,7 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+               <Button
+                 variant="secondary"
+                 size="sm"
+-                onClick={() => navigate(`${storeHomePath(storeId)}${globalStoreModeSearch(location.search)}`)}
++                onClick={() => navigate(`${storeHomePath(storeId)}${location.search}`)}
+               >
+                 О магазине
+               </Button>
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/screens/StoreHomeScreen.tsx b/react-vite-bootstrap-project/src/buyer_mvp/screens/StoreHomeScreen.tsx
+index f2a2ff1..6ba4c0f 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/screens/StoreHomeScreen.tsx
++++ b/react-vite-bootstrap-project/src/buyer_mvp/screens/StoreHomeScreen.tsx
+@@ -75,7 +75,7 @@ export function StoreHomeScreen({ storeIdOverride, publicCatalogPath }: StoreHom
+ 
+     const modeSearch = globalStoreModeSearch(location.search);
+     trackEvent('store_catalog_open', { seller_id: Number(storeId) });
+-    navigate(publicCatalogPath ?? catalogPath(storeCatalogContext(storeId), modeSearch), { replace: Boolean(modeSearch) });
++    navigate(publicCatalogPath ?? catalogPath(storeCatalogContext(storeId), location.search), { replace: Boolean(modeSearch) });
+   }
+ 
+   return (

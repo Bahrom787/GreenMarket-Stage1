@@ -1,0 +1,100 @@
+diff --git a/react-vite-bootstrap-project/e2e/catalog-multi-category.spec.ts b/react-vite-bootstrap-project/e2e/catalog-multi-category.spec.ts
+index e90bf3d..8fa6433 100644
+--- a/react-vite-bootstrap-project/e2e/catalog-multi-category.spec.ts
++++ b/react-vite-bootstrap-project/e2e/catalog-multi-category.spec.ts
+@@ -71,7 +71,7 @@ const storeProducts = {
+ 
+ async function mockCatalog(
+   page: Page,
+-  options: { groups?: typeof groups; products?: typeof globalProducts.products; failGroupsNetwork?: boolean } = {},
++  options: { groups?: typeof groups; products?: typeof globalProducts.products; failGroupsNetwork?: boolean; failGroups?: boolean; failProducts?: boolean } = {},
+ ) {
+   const requests: string[] = [];
+   await page.route('**/api/v1/catalog/**', async (route) => {
+@@ -83,6 +83,10 @@ async function mockCatalog(
+         await route.abort('failed');
+         return;
+       }
++      if (options.failGroups) {
++        await route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: 'Groups unavailable', details: [] } } });
++        return;
++      }
+       await route.fulfill({ json: { groups: options.groups ?? groups } });
+       return;
+     }
+@@ -128,6 +132,10 @@ async function mockCatalog(
+     }
+ 
+     if (url.pathname.endsWith('/products')) {
++      if (options.failProducts) {
++        await route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: 'Products unavailable', details: [] } } });
++        return;
++      }
+       if (url.searchParams.get('search') === 'empty') {
+         await route.fulfill({ json: { ...globalProducts, products: [], total: 0 } });
+         return;
+@@ -219,6 +227,37 @@ test('Global Catalog reports /groups network failure independently from successf
+   ).toBe(true);
+ });
+ 
++test('Global Catalog loads products and categories from the same catalog API scope', async ({ page }) => {
++  const requests = await mockCatalog(page);
++
++  await page.goto('/');
++  await expect(page.getByText('Milk')).toBeVisible();
++  await page.getByTestId('catalog-category-toggle').click();
++  await expect(page.getByRole('button', { name: 'Vegetables', exact: true })).toBeVisible();
++
++  expect(requests).toContain('/api/v1/catalog/groups');
++  expect(requests.some((url) => url.startsWith('/api/v1/catalog/products?'))).toBe(true);
++});
++
++test('Global Catalog keeps products visible when groups fail', async ({ page }) => {
++  await mockCatalog(page, { failGroups: true });
++
++  await page.goto('/');
++  await expect(page.getByText('Milk')).toBeVisible();
++  await page.getByTestId('catalog-category-toggle').click();
++  await expect(page.getByText('Groups unavailable')).toBeVisible();
++  await expect(page.getByRole('button', { name: 'Vegetables', exact: true })).toHaveCount(0);
++});
++
++test('Global Catalog keeps categories available when products fail', async ({ page }) => {
++  await mockCatalog(page, { failProducts: true });
++
++  await page.goto('/');
++  await expect(page.getByText('Products unavailable')).toBeVisible();
++  await page.getByTestId('catalog-category-toggle').click();
++  await expect(page.getByRole('button', { name: 'Vegetables', exact: true })).toBeVisible();
++});
++
+ test('Store Catalog sends one seller-scoped multi-category request and preserves filters with search/sort/page', async ({
+   page,
+ }) => {
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/api.test.ts b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/api.test.ts
+index 60ecf8a..ce0c1b4 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/api.test.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/api.test.ts
+@@ -165,6 +165,22 @@ describe('catalog api', () => {
+     );
+   });
+ 
++  it('uses the same normalized backend origin for products and groups', async () => {
++    vi.resetModules();
++    vi.stubEnv('VITE_API_BASE', 'https://backend.example.com');
++    const fetch = vi.fn().mockImplementation(() =>
++      Promise.resolve(response({ groups: [], products: [], page: 1, limit: 20, total: 0 })),
++    );
++    vi.stubGlobal('fetch', fetch);
++    const api = await import('../api');
++
++    await api.fetchGroups();
++    await api.fetchProducts();
++
++    expect(fetch).toHaveBeenNthCalledWith(1, 'https://backend.example.com/api/v1/catalog/groups');
++    expect(fetch).toHaveBeenNthCalledWith(2, 'https://backend.example.com/api/v1/catalog/products?sort=name&page=1');
++  });
++
+   it('loads Seller List through Buyer market seller endpoints', async () => {
+     const fetch = vi
+       .fn()

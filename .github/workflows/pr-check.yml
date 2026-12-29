@@ -1,0 +1,65 @@
+name: Old PR check
+
+on:
+  push:
+    branches: ['phase2/old-pr-check']
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: ${{ matrix.case }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [main, '16', 16-min, '33', '42', '44', '55', '57', '58', 55-58, 57-58]
+    defaults:
+      run:
+        working-directory: react-vite-bootstrap-project
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the pull request on top of main
+        if: matrix.case != 'main'
+        working-directory: .
+        run: git apply --stat --apply "pr-check/${{ matrix.case }}.patch"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: react-vite-bootstrap-project/package-lock.json
+      - id: install
+        run: npm ci
+      - name: lint
+        run: npm run lint
+      - name: unit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test
+      - name: build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run build
+      - name: browser
+        id: browser
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx playwright install --with-deps chromium
+      - name: e2e
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: npx playwright test --reporter=list
+        env:
+          CI: 'true'
+      - name: probe
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          cp ../pr-check/probe.spec.ts e2e/probe.spec.ts
+          npx playwright test e2e/probe.spec.ts --reporter=list
+        env:
+          CI: 'true'
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        with:
+          name: shots-${{ matrix.case }}
+          path: react-vite-bootstrap-project/probe-shots
+          if-no-files-found: ignore

@@ -1,0 +1,777 @@
+diff --git a/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts b/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts
+index ed09295..f7c196b 100644
+--- a/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts
++++ b/react-vite-bootstrap-project/e2e/buyer-stage1-final.spec.ts
+@@ -446,8 +446,7 @@ test('SearchFilterBar uses one layout model across Global screens', async ({ pag
+ 
+   for (const width of [360, 390, 412, 768, 1440]) {
+     await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
+-    const searchHeights: number[] = [];
+-    const triggerHeights: number[] = [];
++    const geometry: Array<Record<string, number | string>> = [];
+     for (const path of ['/', '/seller-list', '/map']) {
+       await page.goto(path);
+       const bar = page.locator('.gm-search-filter-bar').first();
+@@ -459,18 +458,29 @@ test('SearchFilterBar uses one layout model across Global screens', async ({ pag
+         .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+         .toBe(true);
+       const metrics = await bar.evaluate((node) => {
++        const bar = node.getBoundingClientRect();
++        const header = document.querySelector('.gm-site-header')?.getBoundingClientRect();
+         const search = node.querySelector('.gm-search-filter-bar__search')?.getBoundingClientRect();
+         const trigger = node.querySelector('.gm-search-filter-bar__trigger')?.getBoundingClientRect();
+         const row = node.querySelector('.gm-search-filter-bar__row')?.getBoundingClientRect();
++        const styles = window.getComputedStyle(node);
+         return {
++          x: Math.round(bar.x),
++          width: Math.round(bar.width),
++          headerOffset: Math.round(bar.y - (header?.bottom ?? 0)),
++          paddingLeft: parseFloat(styles.paddingLeft),
++          paddingRight: parseFloat(styles.paddingRight),
++          radius: parseFloat(styles.borderRadius),
++          border: parseFloat(styles.borderTopWidth),
++          shadow: styles.boxShadow === 'none' ? 0 : 1,
+           searchHeight: Math.round(search?.height ?? 0),
++          searchWidth: Math.round(search?.width ?? 0),
+           triggerHeight: Math.round(trigger?.height ?? 0),
+           rowTop: Math.round(row?.top ?? 0),
+           searchTop: Math.round(search?.top ?? 0),
+         };
+       });
+-      searchHeights.push(metrics.searchHeight);
+-      triggerHeights.push(metrics.triggerHeight);
++      geometry.push({ path, ...metrics });
+       expect(metrics.searchTop).toBe(metrics.rowTop);
+ 
+       const collapsed = await bar.boundingBox();
+@@ -490,8 +500,9 @@ test('SearchFilterBar uses one layout model across Global screens', async ({ pag
+         expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(contentBox!.y);
+       }
+     }
+-    expect(new Set(searchHeights).size).toBe(1);
+-    expect(new Set(triggerHeights).size).toBe(1);
++    for (const key of ['x', 'width', 'headerOffset', 'paddingLeft', 'paddingRight', 'radius', 'border', 'shadow', 'searchHeight', 'searchWidth', 'triggerHeight']) {
++      expect(new Set(geometry.map((item) => item[key])).size, `${width}px ${key}: ${JSON.stringify(geometry)}`).toBe(1);
++    }
+   }
+ });
+ 
+diff --git a/react-vite-bootstrap-project/e2e/catalog-multi-category.spec.ts b/react-vite-bootstrap-project/e2e/catalog-multi-category.spec.ts
+index e90bf3d..e04c37f 100644
+--- a/react-vite-bootstrap-project/e2e/catalog-multi-category.spec.ts
++++ b/react-vite-bootstrap-project/e2e/catalog-multi-category.spec.ts
+@@ -227,6 +227,9 @@ test('Store Catalog sends one seller-scoped multi-category request and preserves
+   await page.goto('/store/6/catalog?search=milk&sort=price&page=2');
+   await expect(page.getByText('Store Milk')).toBeVisible();
+   await expect(page.getByTestId('catalog-pagination')).toBeVisible();
++  await expect(page.getByTestId('catalog-category-toggle')).toHaveAttribute('aria-expanded', 'false');
++  await expect(page.getByTestId('catalog-seller-toggle')).toHaveCount(0);
++  await expect(page.getByRole('button', { name: 'Vegetables', exact: true })).toHaveCount(0);
+ 
+   await selectCategories(page);
+   await expect(page).toHaveURL(/search=milk/);
+@@ -237,6 +240,7 @@ test('Store Catalog sends one seller-scoped multi-category request and preserves
+ 
+   await page.reload();
+   await expect(page).toHaveURL(/\/store\/6\/catalog/);
++  await page.getByTestId('catalog-category-toggle').click();
+   await expect(page.getByRole('button', { name: 'Vegetables', exact: true })).toHaveAttribute('aria-pressed', 'true');
+ 
+   await page.getByTestId('catalog-pagination').getByRole('button').last().click();
+diff --git a/react-vite-bootstrap-project/e2e/seller-list.spec.ts b/react-vite-bootstrap-project/e2e/seller-list.spec.ts
+index 247b5ea..fa187ff 100644
+--- a/react-vite-bootstrap-project/e2e/seller-list.spec.ts
++++ b/react-vite-bootstrap-project/e2e/seller-list.spec.ts
+@@ -13,6 +13,8 @@ const sellers = [
+   {
+     seller_id: 6,
+     name: 'Dev marker',
++    public_slug: 'dev-marker',
++    public_url: 'https://dev-marker.example/',
+     row: 'A',
+     place: '12',
+     working_hours: '10-18',
+@@ -22,6 +24,8 @@ const sellers = [
+   {
+     seller_id: 7,
+     name: 'Fruit seller',
++    public_slug: 'fruit-seller',
++    public_url: 'https://fruit-seller.example/',
+     row: null,
+     place: null,
+     working_hours: null,
+@@ -99,6 +103,8 @@ async function mockSellerList(page: Page, options: { failFirstMarkets?: boolean;
+         json: {
+           seller_id: 6,
+           name: 'Dev marker',
++          public_slug: 'dev-marker',
++          public_url: 'https://dev-marker.example/',
+           market,
+           row: 'A',
+           place: '12',
+@@ -182,6 +188,49 @@ test('Seller List without selection opens Global Catalog without seller filter',
+   await expect(page).toHaveURL('/');
+ });
+ 
++test('Seller List exposes store QR from public seller identity', async ({ page }) => {
++  await mockSellerList(page);
++
++  await page.goto('/seller-list');
++  await page.getByTestId('seller-list-row-6').getByRole('button', { name: 'QR-код' }).click();
++
++  const payload = await page.getByTestId('store-qr-print-material').getAttribute('data-qr-payload');
++  expect(payload).toBe('https://dev-marker.example/');
++  await expect(page.getByText(/vercel\.app|\/store\/6|seller_id/)).toHaveCount(0);
++});
++
++test('Seller List opens Store Home without toggling selection and shares QR payload', async ({ page }) => {
++  await mockSellerList(page);
++
++  await page.goto('/seller-list');
++  const row = page.getByTestId('seller-list-row-6');
++  await expect(row).toHaveAttribute('aria-selected', 'false');
++  await row.getByRole('button', { name: 'QR-код' }).click();
++  const listPayload = await page.getByTestId('store-qr-print-material').getAttribute('data-qr-payload');
++  await page.getByRole('button', { name: 'Закрыть' }).click();
++
++  await row.getByRole('button', { name: 'Открыть магазин' }).click();
++  await expect(page).toHaveURL('/store/6?mode=global');
++  await page.getByRole('button', { name: 'QR-код' }).click();
++  const storePayload = await page.getByTestId('store-qr-print-material').getAttribute('data-qr-payload');
++  expect(storePayload).toBe(listPayload);
++
++  await page.goBack();
++  await expect(page.getByTestId('seller-list-row-6')).toHaveAttribute('aria-selected', 'false');
++});
++
++for (const width of [390, 1440]) {
++  test(`Seller List store actions fit ${width}px viewport`, async ({ page }) => {
++    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
++    await mockSellerList(page);
++
++    await page.goto('/seller-list');
++    await expect(page.getByTestId('seller-list-row-6').getByRole('button', { name: 'Открыть магазин' })).toBeVisible();
++    await expect(page.getByTestId('seller-list-row-6').getByRole('button', { name: 'QR-код' })).toBeVisible();
++    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
++  });
++}
++
+ test('Seller List uses shared category and state filters and passes them to Global Catalog', async ({ page }) => {
+   await mockSellerList(page);
+ 
+diff --git a/react-vite-bootstrap-project/e2e/store-qr.spec.ts b/react-vite-bootstrap-project/e2e/store-qr.spec.ts
+index 8035f46..6077d01 100644
+--- a/react-vite-bootstrap-project/e2e/store-qr.spec.ts
++++ b/react-vite-bootstrap-project/e2e/store-qr.spec.ts
+@@ -54,8 +54,9 @@ test('Store Home prints QR from public store URL only', async ({ page }) => {
+   await page.goto('/store/6');
+   await expect(page.locator('h1', { hasText: 'Dev marker' })).toBeVisible();
+ 
+-  await page.getByRole('button', { name: 'Печать QR-кода' }).click();
++  await page.getByRole('button', { name: 'QR-код' }).click();
+   await expect(page.getByTestId('store-qr-print-material')).toBeVisible();
++  expect(await page.getByTestId('store-qr-print-material').getAttribute('data-qr-payload')).toBe('https://dev-marker.example/');
+   await expect(page.getByLabel('QR-код магазина Dev marker')).toBeVisible();
+   await expect(page.getByText('Откройте магазин камерой телефона')).toBeVisible();
+   await expect(page.getByText(/vercel\.app|\/store\/6|seller_id/)).toHaveCount(0);
+@@ -68,13 +69,13 @@ test('Store QR payload stays isolated per store', async ({ page }) => {
+   await mockBuyerApi(page);
+ 
+   await page.goto('/store/6');
+-  await page.getByRole('button', { name: 'Печать QR-кода' }).click();
++  await page.getByRole('button', { name: 'QR-код' }).click();
+   const qr6 = await page.getByTestId('store-qr-print-material').getAttribute('data-qr-payload');
+   await expect(page.locator('h1', { hasText: 'Dev marker' })).toBeVisible();
+   await page.getByRole('button', { name: 'Закрыть' }).click();
+ 
+   await page.goto('/store/9');
+-  await page.getByRole('button', { name: 'Печать QR-кода' }).click();
++  await page.getByRole('button', { name: 'QR-код' }).click();
+   const qr9 = await page.getByTestId('store-qr-print-material').getAttribute('data-qr-payload');
+ 
+   expect(qr6).toBe('https://dev-marker.example/');
+@@ -89,7 +90,7 @@ for (const width of [390, 1440]) {
+     await mockBuyerApi(page);
+ 
+     await page.goto('/store/6');
+-    await page.getByRole('button', { name: 'Печать QR-кода' }).click();
++    await page.getByRole('button', { name: 'QR-код' }).click();
+     await expect(page.getByTestId('store-qr-print-material')).toBeVisible();
+ 
+     const hasOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+diff --git a/react-vite-bootstrap-project/src/app/NavigationContainer.tsx b/react-vite-bootstrap-project/src/app/NavigationContainer.tsx
+index 77cac5a..df130e5 100644
+--- a/react-vite-bootstrap-project/src/app/NavigationContainer.tsx
++++ b/react-vite-bootstrap-project/src/app/NavigationContainer.tsx
+@@ -93,34 +93,27 @@ export function NavigationContainer() {
+     );
+   }
+ 
+-  const isMapRoute = !storeMode.active && location.pathname === '/map';
+-
+   return (
+     <>
+       {!storeMode.active && <TopNav />}
+-      {isMapRoute ? (
++      <Page>
+         <Routes>
++          <Route path="/" element={<CatalogScreen context={globalCatalogContext} />} />
++          <Route path="/home" element={<Navigate to="/" replace />} />
++          <Route path="/catalog" element={<LegacyCatalogRedirect />} />
++          <Route path="/green-board" element={<GreenBoardScreen />} />
+           <Route path="/map" element={<MapScreenView />} />
++          <Route path="/product/:productId" element={<ProductScreen context={globalCatalogContext} />} />
++          <Route path="/seller-list" element={<SellerListScreenView />} />
++          <Route path="/store/:storeId" element={<StoreHomeScreen />} />
++          <Route path="/store/:storeId/catalog" element={<StoreCatalogRoute />} />
++          <Route path="/store/:storeId/product/:productId" element={<StoreProductRoute />} />
++          <Route path="/cart" element={<PlaceholderScreen name="Корзина" />} />
++          <Route path="/profile" element={<PlaceholderScreen name="Профиль" />} />
++          <Route path="/seller/:sellerId" element={<SellerCardScreen />} />
++          <Route path="*" element={<PlaceholderScreen name="Страница не найдена" />} />
+         </Routes>
+-      ) : (
+-        <Page>
+-          <Routes>
+-            <Route path="/" element={<CatalogScreen context={globalCatalogContext} />} />
+-            <Route path="/home" element={<Navigate to="/" replace />} />
+-            <Route path="/catalog" element={<LegacyCatalogRedirect />} />
+-            <Route path="/green-board" element={<GreenBoardScreen />} />
+-            <Route path="/product/:productId" element={<ProductScreen context={globalCatalogContext} />} />
+-            <Route path="/seller-list" element={<SellerListScreenView />} />
+-            <Route path="/store/:storeId" element={<StoreHomeScreen />} />
+-            <Route path="/store/:storeId/catalog" element={<StoreCatalogRoute />} />
+-            <Route path="/store/:storeId/product/:productId" element={<StoreProductRoute />} />
+-            <Route path="/cart" element={<PlaceholderScreen name="Корзина" />} />
+-            <Route path="/profile" element={<PlaceholderScreen name="Профиль" />} />
+-            <Route path="/seller/:sellerId" element={<SellerCardScreen />} />
+-            <Route path="*" element={<PlaceholderScreen name="Страница не найдена" />} />
+-          </Routes>
+-        </Page>
+-      )}
++      </Page>
+     </>
+   );
+ }
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/StoreQrPrint.test.tsx b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/StoreQrPrint.test.tsx
+index 1122e5a..3fb0ddc 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/__tests__/StoreQrPrint.test.tsx
++++ b/react-vite-bootstrap-project/src/buyer_mvp/__tests__/StoreQrPrint.test.tsx
+@@ -19,7 +19,7 @@ describe('StoreQrPrint', () => {
+   });
+ 
+   it('renders the QR action when public identity is available', () => {
+-    expect(renderToStaticMarkup(<StoreQrPrint store={store} />)).toContain('Печать QR-кода');
++    expect(renderToStaticMarkup(<StoreQrPrint store={store} />)).toContain('QR-код');
+   });
+ 
+   it('renders a QR material without visible technical URLs or seller ids', () => {
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/components/StoreQrPrint.tsx b/react-vite-bootstrap-project/src/buyer_mvp/components/StoreQrPrint.tsx
+index 2e00ad3..e6cc097 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/components/StoreQrPrint.tsx
++++ b/react-vite-bootstrap-project/src/buyer_mvp/components/StoreQrPrint.tsx
+@@ -50,7 +50,7 @@ export function StoreQrPrint({ store }: StoreQrPrintProps) {
+   return (
+     <>
+       <Button variant="secondary" onClick={() => setOpen(true)}>
+-        Печать QR-кода
++        QR-код
+       </Button>
+ 
+       {open && (
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/publicStoreIdentity.ts b/react-vite-bootstrap-project/src/buyer_mvp/publicStoreIdentity.ts
+index 880d31f..0c208c7 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/publicStoreIdentity.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/publicStoreIdentity.ts
+@@ -1,4 +1,8 @@
+-import type { SellerCardResponse } from './types';
++export interface StorePublicIdentitySource {
++  seller_id: number;
++  public_slug?: string | null;
++  public_url?: string | null;
++}
+ 
+ export interface StorePublicIdentity {
+   sellerId: number;
+@@ -89,7 +93,7 @@ function slugContainsSellerId(slug: string, sellerId: number) {
+   return new RegExp(`(^|-)${sellerId}($|-)`).test(slug);
+ }
+ 
+-export function getStorePublicIdentity(seller: SellerCardResponse): StorePublicIdentity | undefined {
++export function getStorePublicIdentity(seller: StorePublicIdentitySource): StorePublicIdentity | undefined {
+   const config = identityFromConfig(seller.seller_id);
+   const publicSlug = normalizeSlug(seller.public_slug ?? config?.public_slug);
+   const publicUrl = normalizePublicUrl(seller.public_url) ?? normalizePublicUrl(config?.public_url) ?? publicUrlFromSlug(publicSlug);
+@@ -104,7 +108,7 @@ export function getStorePublicIdentity(seller: SellerCardResponse): StorePublicI
+   };
+ }
+ 
+-export function getPublicStoreUrl(seller: SellerCardResponse) {
++export function getPublicStoreUrl(seller: StorePublicIdentitySource) {
+   return getStorePublicIdentity(seller)?.publicUrl;
+ }
+ 
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx b/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx
+index c93b323..a88798e 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx
++++ b/react-vite-bootstrap-project/src/buyer_mvp/screens/CatalogScreen.tsx
+@@ -318,17 +318,17 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+   }
+ 
+   useEffect(() => {
+-    if (isStore || !categoriesOpen || !autoCollapseCategories) return;
++    if (!categoriesOpen || !autoCollapseCategories) return;
+     const timer = window.setTimeout(() => {
+       trackEvent('category_autocollapse', { screen: analyticsScreen, reason: 'timer' });
+       trackEvent('category_panel_collapse', { screen: analyticsScreen, reason: 'timer' });
+       setOpenFilterGroupId(null);
+     }, 7000);
+     return () => window.clearTimeout(timer);
+-  }, [isStore, categoriesOpen, autoCollapseCategories, categoryPanelActivity, analyticsScreen]);
++  }, [categoriesOpen, autoCollapseCategories, categoryPanelActivity, analyticsScreen]);
+ 
+   useEffect(() => {
+-    if (isStore || !categoriesOpen) return;
++    if (!categoriesOpen) return;
+     const collapse = () => {
+       trackEvent('category_autocollapse', { screen: analyticsScreen, reason: 'catalog_scroll' });
+       trackEvent('category_panel_collapse', { screen: analyticsScreen, reason: 'catalog_scroll' });
+@@ -336,7 +336,7 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+     };
+     window.addEventListener('scroll', collapse, { passive: true });
+     return () => window.removeEventListener('scroll', collapse);
+-  }, [isStore, categoriesOpen, analyticsScreen]);
++  }, [categoriesOpen, analyticsScreen]);
+ 
+   function productRoute(product: CatalogProductCardViewModel) {
+     const next = new URLSearchParams(searchParams);
+@@ -383,46 +383,11 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+         </Row>
+       )}
+ 
+-      <Stack gap="sm" className="gm-catalog-filters">
+-        {isStore ? (
+-          <>
+-            <SearchBar initialValue={search} onSearch={(value) => updateParam('search', value || null)} />
+-            <Row gap="sm" wrap align="center" aria-label="Категории">
+-              <Text variant="caption" as="span">
+-                Категории
+-              </Text>
+-              {groups.map(({ group, depth }) => (
+-                <Chip
+-                  key={group.id}
+-                  selected={selectedGroupIds.has(group.id)}
+-                  disabled={groupsState.status === 'loading'}
+-                  onClick={() => toggleGroup(group.id)}
+-                >
+-                  {catalogGroupOptionLabel({ group, depth })}
+-                </Chip>
+-              ))}
+-              {groupsState.status === 'loading' && <Text tone="secondary">Категории загружаются</Text>}
+-              {groupsState.status === 'error' && <Text tone="secondary">{groupsState.message}</Text>}
+-            </Row>
+-            <Row gap="sm" wrap>
+-              <Button variant={sort === 'name' ? 'primary' : 'secondary'} size="sm" onClick={() => updateParam('sort', 'name')}>
+-                По названию
+-              </Button>
+-              <Button variant={sort === 'price' ? 'primary' : 'secondary'} size="sm" onClick={() => updateParam('sort', 'price')}>
+-                По цене
+-              </Button>
+-              {hasFilters && (
+-                <Button variant="ghost" size="sm" onClick={clearFilters}>
+-                  Очистить фильтры
+-                </Button>
+-              )}
+-            </Row>
+-          </>
+-        ) : (
+-          <SearchFilterBar
+-            className={`gm-catalog-search-filter gm-catalog-search-filter--${categoryMode}`}
+-            searchSlot={<SearchBar initialValue={search} onSearch={(value) => updateParam('search', value || null)} />}
+-            groups={[
++      <Stack gap="sm" className="gm-catalog-filters gm-search-filter-region">
++        <SearchFilterBar
++          className={`gm-catalog-search-filter gm-catalog-search-filter--${categoryMode}`}
++          searchSlot={<SearchBar initialValue={search} onSearch={(value) => updateParam('search', value || null)} />}
++          groups={[
+               {
+                 id: 'categories',
+                 label: 'Категории',
+@@ -448,52 +413,56 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+                   />
+                 ),
+               },
+-              {
+-                id: 'sellers',
+-                label: 'Продавцы',
+-                count: selectedSellerItems.length,
+-                testId: 'catalog-seller-toggle',
+-                ariaLabel: `Продавцы, выбрано ${selectedSellerItems.length}`,
+-                panel: (
+-                  <SellerFilter
+-                    items={sellerItems}
+-                    status={sellersState.status}
+-                    error={sellersState.status === 'error' ? sellersState.message : undefined}
+-                    onToggle={(id) => toggleSeller(Number(id))}
+-                    testId="catalog-seller-panel-body"
+-                  />
+-                ),
+-              },
+-              {
+-                id: 'state',
+-                label: 'Состояние',
+-                count: stateIds.length,
+-                testId: 'catalog-state-toggle',
+-                ariaLabel: `Состояние, выбрано ${stateIds.length}`,
+-                panel: (
+-                  <StateFilter
+-                    selected={stateIds}
+-                    onToggle={toggleState}
+-                    testId="catalog-state-filter"
+-                  />
+-                ),
+-              },
+-            ]}
+-            openGroupId={openFilterGroupId}
+-            onOpenGroupChange={(id) => {
++              ...(!isStore
++                ? [
++                    {
++                      id: 'sellers',
++                      label: 'Продавцы',
++                      count: selectedSellerItems.length,
++                      testId: 'catalog-seller-toggle',
++                      ariaLabel: `Продавцы, выбрано ${selectedSellerItems.length}`,
++                      panel: (
++                        <SellerFilter
++                          items={sellerItems}
++                          status={sellersState.status}
++                          error={sellersState.status === 'error' ? sellersState.message : undefined}
++                          onToggle={(id) => toggleSeller(Number(id))}
++                          testId="catalog-seller-panel-body"
++                        />
++                      ),
++                    },
++                    {
++                      id: 'state',
++                      label: 'Состояние',
++                      count: stateIds.length,
++                      testId: 'catalog-state-toggle',
++                      ariaLabel: `Состояние, выбрано ${stateIds.length}`,
++                      panel: (
++                        <StateFilter
++                          selected={stateIds}
++                          onToggle={toggleState}
++                          testId="catalog-state-filter"
++                        />
++                      ),
++                    },
++                  ]
++                : []),
++          ]}
++          openGroupId={openFilterGroupId}
++          onOpenGroupChange={(id) => {
+               const nextOpen = id === 'categories';
+               if (nextOpen !== categoriesOpen) {
+                 trackEvent(nextOpen ? 'category_panel_open' : 'category_panel_collapse', { screen: analyticsScreen });
+               }
+               setOpenFilterGroupId(id);
+               setCategoryPanelActivity((value) => value + 1);
+-            }}
+-            autoCollapseMs={7000}
+-            autoCollapseEnabled={autoCollapseCategories}
+-            activityKey={categoryPanelActivity}
+-            hasFilters={hasFilters}
+-            onClearFilters={clearFilters}
+-            sortSlot={
++          }}
++          autoCollapseMs={7000}
++          autoCollapseEnabled={autoCollapseCategories}
++          activityKey={categoryPanelActivity}
++          hasFilters={hasFilters}
++          onClearFilters={clearFilters}
++          sortSlot={
+               <Row gap="sm" wrap>
+                 <Button variant={sort === 'name' ? 'primary' : 'secondary'} size="sm" onClick={() => updateParam('sort', 'name')}>
+                   По названию
+@@ -502,20 +471,20 @@ export function CatalogScreen({ context = globalCatalogContext }: CatalogScreenP
+                   По цене
+                 </Button>
+               </Row>
+-            }
+-            chipsSlot={
++          }
++          chipsSlot={
+               <Row gap="sm" wrap align="center" aria-label="Активные фильтры">
+                 <SelectedCategoryChips items={selectedCategoryItems} mode={categoryMode} onToggle={(id) => toggleGroup(Number(id))} />
+-                {sellerIds.length > 0 && <Chip onClick={() => updateParam('seller_id', null)}>Продавцы: {sellerIds.join(', ')} ×</Chip>}
+-                {stateIds.map((id) => (
+-                  <Chip key={id} selected onClick={() => toggleState(id)}>
+-                    {stateFilterLabel(id)} ×
+-                  </Chip>
+-                ))}
++                {!isStore && sellerIds.length > 0 && <Chip onClick={() => updateParam('seller_id', null)}>Продавцы: {sellerIds.join(', ')} ×</Chip>}
++                {!isStore &&
++                  stateIds.map((id) => (
++                    <Chip key={id} selected onClick={() => toggleState(id)}>
++                      {stateFilterLabel(id)} ×
++                    </Chip>
++                  ))}
+               </Row>
+-            }
+-          />
+-        )}
++          }
++        />
+       </Stack>
+ 
+       {state.status === 'loading' && (
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/sellerListPresentation.ts b/react-vite-bootstrap-project/src/buyer_mvp/sellerListPresentation.ts
+index 758d96d..0711bc0 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/sellerListPresentation.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/sellerListPresentation.ts
+@@ -1,4 +1,5 @@
+ import type { BuyerSellerListItem } from './types';
++import { getStorePublicIdentity, type StorePublicIdentity } from './publicStoreIdentity';
+ 
+ export interface BuyerSellerListRow {
+   sellerId: string;
+@@ -8,6 +9,7 @@ export interface BuyerSellerListRow {
+   market?: string;
+   place?: string;
+   workingHours?: string;
++  publicIdentity?: StorePublicIdentity;
+ }
+ 
+ function clean(value?: string | null) {
+@@ -37,5 +39,6 @@ export function toBuyerSellerListRow(seller: BuyerSellerListItem): BuyerSellerLi
+     market: [clean(seller.market.name), clean(seller.market.address)].filter(Boolean).join(', ') || undefined,
+     place: [row && `Ряд ${row}`, place && `Место ${place}`].filter(Boolean).join(', ') || undefined,
+     workingHours: clean(seller.working_hours),
++    publicIdentity: getStorePublicIdentity(seller),
+   };
+ }
+diff --git a/react-vite-bootstrap-project/src/buyer_mvp/types.ts b/react-vite-bootstrap-project/src/buyer_mvp/types.ts
+index 978f296..e68311f 100644
+--- a/react-vite-bootstrap-project/src/buyer_mvp/types.ts
++++ b/react-vite-bootstrap-project/src/buyer_mvp/types.ts
+@@ -51,6 +51,8 @@ export interface CatalogMarketsResponse {
+ export interface MarketSellerSummary {
+   seller_id: number;
+   name: string;
++  public_slug?: string | null;
++  public_url?: string | null;
+   row: string | null;
+   place: string | null;
+   working_hours: string | null;
+diff --git a/react-vite-bootstrap-project/src/components/search-filter/search-filter-bar.css b/react-vite-bootstrap-project/src/components/search-filter/search-filter-bar.css
+index 4a311ca..da5f46d 100644
+--- a/react-vite-bootstrap-project/src/components/search-filter/search-filter-bar.css
++++ b/react-vite-bootstrap-project/src/components/search-filter/search-filter-bar.css
+@@ -32,7 +32,7 @@
+ }
+ 
+ .gm-search-filter-bar__search {
+-  flex: 1 1 260px;
++  flex: 1 1 100%;
+   min-width: 180px;
+ }
+ 
+diff --git a/react-vite-bootstrap-project/src/layout/layout.css b/react-vite-bootstrap-project/src/layout/layout.css
+index a491133..4b748c3 100644
+--- a/react-vite-bootstrap-project/src/layout/layout.css
++++ b/react-vite-bootstrap-project/src/layout/layout.css
+@@ -157,6 +157,13 @@
+   padding: var(--space-lg) 0;
+ }
+ 
++.gm-search-filter-region {
++  box-sizing: border-box;
++  width: 100%;
++  min-width: 0;
++  padding: 0;
++}
++
+ .gm-section {
+   padding: var(--space-xl) 0;
+ }
+diff --git a/react-vite-bootstrap-project/src/screens/map/MapScreenView.tsx b/react-vite-bootstrap-project/src/screens/map/MapScreenView.tsx
+index 295268f..d7ca4a6 100644
+--- a/react-vite-bootstrap-project/src/screens/map/MapScreenView.tsx
++++ b/react-vite-bootstrap-project/src/screens/map/MapScreenView.tsx
+@@ -427,7 +427,7 @@ export function MapScreenView() {
+ 
+   return (
+     <div className="gm-map-screen" data-testid="map-screen" ref={mapScreenRef}>
+-      <div className="gm-map-controls" data-testid="map-controls">
++      <div className="gm-map-controls gm-search-filter-region" data-testid="map-controls">
+         <SearchFilterBar
+           className="gm-map-search-filter"
+           searchSlot={
+diff --git a/react-vite-bootstrap-project/src/screens/map/__tests__/MapFloatingUi.test.tsx b/react-vite-bootstrap-project/src/screens/map/__tests__/MapFloatingUi.test.tsx
+index 2950d0c..f90cd60 100644
+--- a/react-vite-bootstrap-project/src/screens/map/__tests__/MapFloatingUi.test.tsx
++++ b/react-vite-bootstrap-project/src/screens/map/__tests__/MapFloatingUi.test.tsx
+@@ -33,7 +33,7 @@ it('renders panel, legend and fab button accessibility hooks', () => {
+ it('keeps map controls separate from the shared app header', () => {
+   const view = readFileSync(join(process.cwd(), 'src/screens/map/MapScreenView.tsx'), 'utf8');
+   const css = readFileSync(join(process.cwd(), 'src/screens/map/map.css'), 'utf8');
+-  assert.match(view, /className="gm-map-controls"/);
++  assert.match(view, /className="[^"]*\bgm-map-controls\b[^"]*"/);
+   assert.match(view, /className="gm-map-search-slot"/);
+   assert.doesNotMatch(view, /gm-map-header__brand/);
+   assert.doesNotMatch(view, /🌿 Green Board/);
+diff --git a/react-vite-bootstrap-project/src/screens/map/map.css b/react-vite-bootstrap-project/src/screens/map/map.css
+index 28a4db8..bbade62 100644
+--- a/react-vite-bootstrap-project/src/screens/map/map.css
++++ b/react-vite-bootstrap-project/src/screens/map/map.css
+@@ -160,18 +160,9 @@
+ 
+ .gm-map-controls {
+   flex: none;
+-  display: block;
+-  padding: max(var(--space-sm), env(safe-area-inset-top)) var(--space-lg) var(--space-sm);
+   position: relative;
+   z-index: var(--z-sticky-header);
+   overflow: visible;
+-  background: var(--color-surface-raised);
+-  border-bottom: var(--border-width-hairline) solid var(--color-border-subtle);
+-}
+-
+-.gm-map-controls .gm-search-filter-bar,
+-.gm-map-controls .gm-map-search-filter {
+-  width: 100%;
+ }
+ 
+ .gm-map-controls .gm-search-filter-bar__panel {
+@@ -196,11 +187,6 @@
+     height: 100dvh;
+   }
+ 
+-  .gm-map-controls {
+-    padding-right: var(--space-md);
+-    padding-left: var(--space-md);
+-  }
+-
+   .gm-map-search {
+     gap: var(--space-xxs);
+   }
+diff --git a/react-vite-bootstrap-project/src/screens/seller-list/SellerListScreenView.tsx b/react-vite-bootstrap-project/src/screens/seller-list/SellerListScreenView.tsx
+index a2bd141..f6f259a 100644
+--- a/react-vite-bootstrap-project/src/screens/seller-list/SellerListScreenView.tsx
++++ b/react-vite-bootstrap-project/src/screens/seller-list/SellerListScreenView.tsx
+@@ -1,6 +1,6 @@
+ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+ import { useNavigate, useSearchParams } from 'react-router-dom';
+-import { Content, Header, Row, Stack } from '@/layout';
++import { Content, Row, Stack } from '@/layout';
+ import { Avatar, Button, Chip, EmptyState, ErrorState, ListItem, Text } from '@/design-system/components';
+ import { CatalogApiError, fetchGroups, fetchSellers } from '@/buyer_mvp/api';
+ import { toBuyerSellerListRow, type BuyerSellerListRow } from '@/buyer_mvp/sellerListPresentation';
+@@ -16,6 +16,8 @@ import {
+ import type { ProductGroup } from '@/buyer_mvp/types';
+ import { trackEvent } from '@/shared/analytics/AnalyticsReporter';
+ import { SearchFilterBar } from '@/components/search-filter/SearchFilterBar';
++import { StoreQrPrint } from '@/buyer_mvp/components/StoreQrPrint';
++import { globalStoreHomePath } from '@/buyer_mvp/catalogContext';
+ import {
+   CategoryFilter,
+   CategoryToggleContent,
+@@ -238,7 +240,7 @@ export function SellerListScreenView() {
+ 
+   return (
+     <div data-testid="seller-list-screen" className="gm-seller-list-screen">
+-      <Header>
++      <div className="gm-search-filter-region">
+         <SearchFilterBar
+           searchSlot={
+             <form className="gm-buyer-search" onSubmit={(e) => e.preventDefault()} role="search">
+@@ -340,7 +342,7 @@ export function SellerListScreenView() {
+             </>
+           }
+         />
+-      </Header>
++      </div>
+ 
+       <Content style={{ overflowY: 'auto' }}>
+         {state.status === 'loading' && (
+@@ -383,10 +385,42 @@ export function SellerListScreenView() {
+             {state.sellers.map((seller) => (
+               <ListItem
+                 key={seller.sellerId}
++                static
++                role="option"
++                aria-selected={selectedSellerIdSet.has(seller.sellerId)}
+                 leading={<Avatar initials={seller.initials} alt={`${seller.name}: аватар`} />}
+                 selected={selectedSellerIdSet.has(seller.sellerId)}
+                 onClick={() => toggleSeller(seller.sellerId)}
+-                trailing={<Text variant="caption" as="span">{selectedSellerIdSet.has(seller.sellerId) ? 'Выбран' : 'Выбрать'}</Text>}
++                trailing={
++                  <Row gap="sm" wrap align="center" className="gm-seller-list-card__actions">
++                    <Button
++                      variant="secondary"
++                      size="sm"
++                      onClick={(event) => {
++                        event.stopPropagation();
++                        navigate(globalStoreHomePath(seller.sellerId));
++                      }}
++                    >
++                      Открыть магазин
++                    </Button>
++                    <Button
++                      variant={selectedSellerIdSet.has(seller.sellerId) ? 'primary' : 'secondary'}
++                      size="sm"
++                      onClick={(event) => {
++                        event.stopPropagation();
++                        toggleSeller(seller.sellerId);
++                      }}
++                      data-testid={`seller-list-select-${seller.sellerId}`}
++                    >
++                      {selectedSellerIdSet.has(seller.sellerId) ? 'Выбран' : 'Выбрать'}
++                    </Button>
++                    {seller.publicIdentity && (
++                      <span onClick={(event) => event.stopPropagation()}>
++                        <StoreQrPrint store={{ sellerId: seller.sellerId, title: seller.name, publicIdentity: seller.publicIdentity }} />
++                      </span>
++                    )}
++                  </Row>
++                }
+                 data-testid={`seller-list-row-${seller.sellerId}`}
+               >
+                 <Stack gap="xs">
+diff --git a/react-vite-bootstrap-project/src/screens/seller-list/seller-list.css b/react-vite-bootstrap-project/src/screens/seller-list/seller-list.css
+index 3e0349c..98e7074 100644
+--- a/react-vite-bootstrap-project/src/screens/seller-list/seller-list.css
++++ b/react-vite-bootstrap-project/src/screens/seller-list/seller-list.css
+@@ -5,12 +5,6 @@
+   min-height: 100vh;
+ }
+ 
+-.gm-seller-list-screen .gm-header {
+-  height: auto;
+-  min-height: 56px;
+-  padding-block: var(--space-sm);
+-}
+-
+ .gm-seller-list-skeleton__avatar,
+ .gm-seller-list-skeleton__pill,
+ .gm-seller-list-skeleton__line {
+@@ -43,8 +37,16 @@
+   width: min(70%, 260px);
+ }
+ 
++.gm-seller-list-card__actions {
++  justify-content: flex-end;
++}
++
++.gm-seller-list-card__actions > span {
++  display: inline-flex;
++}
++
+ @media (max-width: 640px) {
+-  .gm-seller-list-screen .gm-header {
+-    padding-block: var(--space-md);
++  .gm-seller-list-card__actions {
++    justify-content: flex-start;
+   }
+ }
