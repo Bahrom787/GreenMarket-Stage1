@@ -34,7 +34,10 @@ export function App() {
     <ErrorBoundary>
       <ThemeProvider>
         <GreenMarketRuntimeProvider>
-          <BrowserRouter>
+          {/* React Router 7 updates the address inside startTransition by default. Our filters are
+              controlled by the address, so a checkbox would jump back and the second of two quick
+              choices would be lost. Keep the immediate updates of version 6. */}
+          <BrowserRouter useTransitions={false}>
             <NavigationTelemetry />
             <RuntimeRouteSync />
             <AnalyticsRouteSync />

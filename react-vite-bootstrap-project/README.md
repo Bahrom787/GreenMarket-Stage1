@@ -1,6 +1,6 @@
 # GreenMarket — Stage 1 (Bootstrap → исполняемое приложение)
 
-Фронтенд-приложение GreenMarket Stage 1 (React 18 + Vite 5 + TypeScript strict). Начато как
+Фронтенд-приложение GreenMarket Stage 1 (React 18 + Vite 7 + TypeScript strict). Начато как
 минимальный исполняемый каркас, к настоящему моменту содержит реализованные экраны Buyer MVP
 и экран Map. Запуск из корня репозитория: `greenmarket-server.bat start` (или команды ниже).
 
@@ -73,8 +73,8 @@ main.tsx           # Точка входа
 
 - React 18
 - TypeScript (strict mode)
-- Vite 5
-- React Router 6
+- Vite 7
+- React Router 7
 - Leaflet / react-leaflet (экран Map)
 - ESLint + Prettier
 - EditorConfig
@@ -109,12 +109,24 @@ main.tsx           # Точка входа
 (`.github/workflows/ci.yml`: `npm ci`, lint, тесты, сборка, Playwright). После изменения зависимостей
 запускайте `npm install`, а не правьте lock-файл вручную, и коммитьте оба файла вместе.
 
-## Известные уязвимости зависимостей (28.12.2026)
+## Уязвимости зависимостей (28.12.2026)
 
-- `react-router` 6.30.6: GHSA-wrjc-x8rr-h8h6, GHSA-7m2v-44vx-v55w (open redirect), GHSA-x8j4-g9rr-8j87
-  (ReDoS), GHSA-337j-9hxr-rhxg (только SSR — у нас его нет). Исправлены только в 7.18.x, это смена
-  мажорной версии; запланирована отдельным PR с полной проверкой маршрутов.
-- Только для разработки: `vite` 5 и `esbuild` (dev-сервер; исправление — vite 8), `@typescript-eslint` 7
-  и `minimatch` (исправление — 8.x), `vitest` 4.1.10 (`npm install vitest@4.1.12` сейчас падает с ошибкой
-  npm `Cannot read properties of null (reading 'edgesOut')`). В production-сборку они не попадают.
-- Отсутствие предупреждений `npm audit` не доказывает, что приложение безопасно.
+`npm audit` не находит ни одной, ни в production, ни в инструментах разработки. Что обновлено:
+
+| Пакет | Было | Стало | Почему эта версия |
+| --- | --- | --- | --- |
+| `react-router-dom` | 6.30.6 | 7.18.8 | Исправление есть только в 7.18.3+. Версия 8 требует React 19 |
+| `vite` | 5.4.21 | 7.3.8 | Исправлены dev-сервер и `esbuild`. Vite 8 меняет сборщик на Rolldown, это отдельная проверка |
+| `@vitejs/plugin-react` | 4.7.0 | 5.2.0 | Нужна для Vite 7 |
+| `vitest` | 4.1.10 | 4.1.12 | Vitest 5 требует более новых типов Node |
+| `@typescript-eslint/*` | 7.18.0 | 8.77.0 | Исправлен `minimatch`; работает с ESLint 8 |
+
+- Приложение использует только `BrowserRouter`, поэтому из изменений React Router 7 его касаются два.
+  Относительных ссылок внутри `path="*"` у нас нет. Обновление адреса через `startTransition` ломало фильтры:
+  при двух быстрых нажатиях второе терялось. Оно отключено в `App.tsx` (`useTransitions={false}`).
+- Поддержка старых браузеров не изменилась: список задан в `build.target` в `vite.config.ts`.
+- `npm install` из npm 10 падает на этом lock-файле с ошибкой `Cannot read properties of null (reading 'edgesOut')`.
+  Меняйте зависимости через npm 11 (`npx npm@11 install`). `npm ci` работает в обеих версиях. Параметры `--force` и
+  `--legacy-peer-deps` не нужны.
+- CI падает, если в production-зависимостях появится уязвимость. Отсутствие предупреждений не доказывает,
+  что приложение безопасно.

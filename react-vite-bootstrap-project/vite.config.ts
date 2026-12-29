@@ -25,6 +25,8 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
+    // The browsers that Vite 5 supported by default. Vite 7 would drop Safari 14-15 and Chrome 87-106.
+    target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'],
     sourcemap: true,
   },
   test: {

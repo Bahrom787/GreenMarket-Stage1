@@ -31,5 +31,6 @@ jobs:
       - run: npx playwright test
         env:
           CI: 'true'
-      # Report-only: react-router 6 has an advisory that needs a major upgrade (see docs).
-      - run: npm audit --omit=dev || true
+      - run: npm audit --omit=dev
+      # Report-only: a new advisory in a development tool must not block a release.
+      - run: npm audit || true
